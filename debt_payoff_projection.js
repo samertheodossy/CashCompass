@@ -175,7 +175,7 @@ function buildDebtPayoffPositionFromFacts_(facts) {
   };
 }
 
-function buildDebtPayoffRecommendationFromFacts_(facts) {
+function buildDebtPayoffRecommendationFromFacts_(facts, options) {
   if (facts.empty) return buildDebtPayoffEmptyRecommendation_(facts);
 
   const supported = readDebtPayoffSupportedMonthlyExtra_(
@@ -185,7 +185,8 @@ function buildDebtPayoffRecommendationFromFacts_(facts) {
     supportedMonthlyExtra: supported,
     monthlyRecommendation: buildDebtPayoffMonthlyRecommendation_(facts.debts, supported, {
       asOfDate: facts.today,
-      savedAssumptions: readDebtPayoffSavedPlanningAssumptions_(facts.ss)
+      savedAssumptions: readDebtPayoffSavedPlanningAssumptions_(facts.ss),
+      includeHouseholdPlan: !(options && options.includeHouseholdPlan === false)
     })
   };
 }
@@ -229,7 +230,9 @@ function getDebtPayoffRecommendationData() {
   try {
     const facts = readDebtPayoffWorkbookFacts_(getUserSpreadsheet_());
     markPerformanceTrace_(performanceTrace, 'resolve_workbook');
-    const rec = buildDebtPayoffRecommendationFromFacts_(facts);
+    const rec = buildDebtPayoffRecommendationFromFacts_(facts, {
+      includeHouseholdPlan: false
+    });
     markPerformanceTrace_(performanceTrace, 'supported_extra');
     finishPerformanceTrace_(performanceTrace, { outcome: 'ok' });
     return rec;
@@ -3567,10 +3570,20 @@ function attachDebtPayoffNextDollar_(rec, normalizedDebts, supported, options) {
   rec.breakEven = buildDebtPayoffBreakEvenExplanation_(supported);
   rec.oneTimeAllocation = buildDebtPayoffOneTimeAllocation_(
     normalizedDebts, supported, rec, options);
+  rec.keepLumpRecurringComparison = (supported && supported.keepLumpRecurringComparison) ||
+    rec.keepLumpRecurringComparison || null;
+  rec.expectedIncomePlan = (supported && supported.expectedIncomePlan) ||
+    rec.expectedIncomePlan || null;
+  rec.accountAsOf = (supported && supported.accountAsOf) || rec.accountAsOf || null;
   rec.nextDollar = buildDebtPayoffNextDollarComparison_(
     normalizedDebts, supported, rec, options);
   if (rec.oneTimeAllocation && rec.oneTimeAllocation.evaluated === true) {
     rec.nextDollar.oneTimeAllocationEvaluated = true;
+  }
+  if (options && options.includeHouseholdPlan === false) {
+    rec.householdPlan = null;
+    rec.householdPlanDeferred = true;
+    return rec;
   }
   rec.householdPlan = buildDebtPayoffHouseholdPlan_(normalizedDebts, {
     asOfDate: options && options.asOfDate,
@@ -3741,6 +3754,553 @@ function debtPayoffScenarioScheduledToMonthly_(amount, frequency) {
   };
   if (!Object.prototype.hasOwnProperty.call(occ, frequency)) return null;
   return round2_(Math.max(0, Number(amount) || 0) * occ[frequency] / 12);
+}
+
+var DEBT_PAYOFF_CISCO_MID_YEAR_BONUS_MONTH_ = 2;
+var DEBT_PAYOFF_CISCO_END_YEAR_BONUS_MONTH_ = 9;
+var DEBT_PAYOFF_EXPECTED_INCOME_QUALIFIER_ = 'expected, subject to change';
+
+function debtPayoffExpectedIncomeQualifier_() {
+  return DEBT_PAYOFF_EXPECTED_INCOME_QUALIFIER_;
+}
+
+function debtPayoffCiscoBonusCalendarMonth_(name) {
+  var s = String(name || '').toLowerCase();
+  if (/\bmid\b/.test(s)) return DEBT_PAYOFF_CISCO_MID_YEAR_BONUS_MONTH_;
+  if (/\bend\b/.test(s)) return DEBT_PAYOFF_CISCO_END_YEAR_BONUS_MONTH_;
+  return 0;
+}
+
+function debtPayoffExpectedIncomeKind_(source) {
+  var s = String((source && (source.rawPayee || source.name)) || '').toLowerCase();
+  if (/\brent\b|\brental\b/.test(s)) return 'rent';
+  if (/\bpay\b|\bpaycheck\b|\bsalary\b|\bwage/.test(s)) return 'paycheck';
+  return 'recurring';
+}
+
+function debtPayoffCadenceLabel_(frequency) {
+  if (frequency === 'biweekly') return 'every two weeks';
+  if (frequency === 'monthly') return 'monthly';
+  if (frequency === 'weekly') return 'weekly';
+  if (frequency === 'semi_monthly') return 'twice monthly';
+  if (frequency === 'yearly') return 'yearly';
+  return String(frequency || '');
+}
+
+function debtPayoffFixedMonthOccurrence_(snapshotMonthKey, calendarMonth) {
+  var month = Number(calendarMonth);
+  if (!month || month < 1 || month > 12) {
+    return {
+      monthKey: '',
+      status: 'unknown',
+      reason: 'Expected bonus month is missing, so that payment was not placed as future income.'
+    };
+  }
+  var key = String(snapshotMonthKey || '');
+  if (!/^\d{4}-\d{2}$/.test(key)) {
+    return {
+      monthKey: '',
+      status: 'unknown',
+      reason: 'Account Balance As Of is missing, so expected bonus timing relative to current cash is unknown. Missing values were not replaced with $0.'
+    };
+  }
+  var year = Number(key.slice(0, 4));
+  var snapMonth = Number(key.slice(5, 7));
+  if (snapMonth < month) {
+    return {
+      monthKey: debtPayoffPadMonthKey_(year, month),
+      status: 'future'
+    };
+  }
+  if (snapMonth > month) {
+    return {
+      monthKey: debtPayoffPadMonthKey_(year + 1, month),
+      status: 'future'
+    };
+  }
+  return {
+    monthKey: debtPayoffPadMonthKey_(year, month),
+    status: 'unknown',
+    reason: 'This expected bonus is in the same month as the account snapshot, so it was not added as future income or treated as current cash from Cash Flow.'
+  };
+}
+
+function debtPayoffSnapshotMonthKeyFromInput_(input) {
+  input = input || {};
+  if (input.openingSnapshotMixed === true) return '';
+  if (input.openingSnapshotKnown === true && input.openingSnapshotDate) {
+    var iso = String(input.openingSnapshotDate || '').trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso.slice(0, 7);
+    if (/^\d{4}-\d{2}$/.test(iso)) return iso;
+  }
+  var asOf = input.asOfDate;
+  if (asOf instanceof Date && !isNaN(asOf.getTime()) &&
+      typeof debtPayoffMonthKeyFromDate_ === 'function') {
+    return debtPayoffMonthKeyFromDate_(asOf);
+  }
+  return '';
+}
+
+/**
+ * Forward expected income from saved Recurring / Frequency / Expected Amount.
+ * Current cash stays SYS - Accounts only. Historical Cash Flow cells are
+ * receipts, not opening cash. Count each receipt once.
+ */
+function buildDebtPayoffExpectedIncomePlan_(input) {
+  input = input || {};
+  var qualifier = debtPayoffExpectedIncomeQualifier_();
+  var snapshotMonthKey = debtPayoffSnapshotMonthKeyFromInput_(input);
+  var mixed = input.openingSnapshotMixed === true;
+  var sources = [];
+  var datedEvents = [];
+  var withheld = [];
+  var inflowsByMonth = {};
+  var assumptions = [
+    'Cash currently on hand is the latest per-account SYS - Accounts balance after the saved Use Policy and Min Buffer, paired with that account’s Balance As Of date. Historical Cash Flow income and stock-sale cells are not added to current cash.',
+    'Forward expected income uses saved Recurring, Frequency, and Expected Amount. Amounts are ' +
+      qualifier + ', not guaranteed. Past one-time income is not assumed to recur.',
+    'Each receipt is counted once: when it is already reflected in account balances it is current cash; otherwise it is included only in the forward month supported by its saved schedule.'
+  ];
+
+  function addInflow_(monthKey, amount) {
+    var key = String(monthKey || '');
+    if (!key || !(Number(amount) > 0.005)) return;
+    inflowsByMonth[key] = round2_((Number(inflowsByMonth[key]) || 0) + round2_(Number(amount) || 0));
+  }
+
+  (input.recurringIncomeSources || []).forEach(function(sourceRow) {
+    var classified = debtPayoffClassifySupportedIncomeSource_(sourceRow);
+    if (classified.skip) return;
+    if (classified.blocker) {
+      withheld.push({
+        name: sourceRow && (sourceRow.name || sourceRow.rawPayee) || 'An income source',
+        code: classified.blocker.code,
+        reason: classified.blocker.reason
+      });
+      return;
+    }
+    var kind = debtPayoffExpectedIncomeKind_(sourceRow);
+    sources.push({
+      name: classified.name || sourceRow.name || 'An income source',
+      kind: kind,
+      frequency: sourceRow.frequency || '',
+      cadenceLabel: debtPayoffCadenceLabel_(sourceRow.frequency),
+      expectedAmount: sourceRow.amountKnown === true ? sourceRow.expectedAmount : null,
+      monthlyEquivalent: classified.monthlyAmount,
+      qualifier: qualifier
+    });
+  });
+
+  if (input.incomeCadenceUnconfirmed) {
+    withheld.push({
+      name: 'Recurring income',
+      code: 'INCOME_CADENCE_UNCONFIRMED',
+      reason: String(input.incomeCadenceReason ||
+        'Cash Flow Recurring, Frequency, and Expected Amount are incomplete, so expected income was not inferred from historical month cells.')
+    });
+  }
+
+  var bonusScenario = input.datedBonusScenario || {};
+  var bonusPayments = bonusScenario.payments || [];
+  bonusPayments.forEach(function(payment) {
+    if (!payment) return;
+    var name = payment.name || 'Cisco bonus';
+    var calendarMonth = debtPayoffCiscoBonusCalendarMonth_(name);
+    if (!calendarMonth) {
+      withheld.push({
+        name: name,
+        code: 'BONUS_SCHEDULE_UNKNOWN',
+        reason: name +
+          ' has no February or September schedule, so it was not placed as expected future income. Timing was not inferred from a historical payment month.'
+      });
+      return;
+    }
+    if (payment.known !== true) {
+      withheld.push({
+        name: name,
+        code: 'BONUS_AMOUNT_UNKNOWN',
+        reason: payment.withholdReason ||
+          (name + ' Expected Amount is unknown. Blank was not treated as $0.')
+      });
+      return;
+    }
+    if (payment.included !== true) {
+      withheld.push({
+        name: name,
+        code: 'BONUS_NOT_INCLUDED',
+        reason: payment.withholdReason ||
+          (name + ' was not included as expected future income.')
+      });
+      return;
+    }
+    if (mixed) {
+      withheld.push({
+        name: name,
+        code: 'BONUS_SNAPSHOT_MIXED',
+        reason: name +
+          ' timing relative to current cash is unknown because account Balance As Of dates differ. It was not added as future income or treated as $0.'
+      });
+      return;
+    }
+    var occurrence = debtPayoffFixedMonthOccurrence_(snapshotMonthKey, calendarMonth);
+    var event = {
+      name: name,
+      kind: 'bonus',
+      calendarMonth: calendarMonth,
+      monthKey: occurrence.monthKey,
+      amount: round2_(Number(payment.amount) || 0),
+      qualifier: qualifier,
+      included: occurrence.status === 'future',
+      alreadyInOpeningCash: false,
+      withholdReason: occurrence.status === 'unknown' ? (occurrence.reason || '') : ''
+    };
+    if (occurrence.status === 'future') {
+      addInflow_(occurrence.monthKey, payment.amount);
+    } else {
+      withheld.push({
+        name: name,
+        code: occurrence.status === 'unknown' ? 'BONUS_TIMING_UNKNOWN' : 'BONUS_ALREADY_IN_CASH',
+        reason: occurrence.reason
+      });
+    }
+    datedEvents.push(event);
+  });
+
+  var irregularRows = [].concat(
+    input.irregularReceipts || [],
+    input.classifiedInflows || []
+  );
+  var irregularNames = {};
+  irregularRows.forEach(function(row) {
+    if (!row) return;
+    var name = row.source || row.name || 'Irregular income';
+    irregularNames[name] = irregularNames[name] || {
+      name: name,
+      futureCells: 0,
+      historicalCells: 0
+    };
+    var monthKey = String(row.monthKey || '');
+    if (!monthKey) {
+      withheld.push({
+        name: name,
+        code: 'IRREGULAR_TIMING_UNKNOWN',
+        reason: name +
+          ' has a filled Cash Flow amount with no usable month, so it was not added as expected future income. Missing timing was not guessed.'
+      });
+      return;
+    }
+    if (snapshotMonthKey && monthKey > snapshotMonthKey) {
+      irregularNames[name].futureCells += 1;
+      datedEvents.push({
+        name: name,
+        kind: 'explicit_future',
+        monthKey: monthKey,
+        amount: round2_(Number(row.amount) || 0),
+        qualifier: qualifier,
+        included: !mixed,
+        alreadyInOpeningCash: false,
+        withholdReason: mixed
+          ? 'Account Balance As Of dates differ, so this explicit future cell was not added on top of current cash.'
+          : ''
+      });
+      if (!mixed) addInflow_(monthKey, row.amount);
+      return;
+    }
+    irregularNames[name].historicalCells += 1;
+  });
+  Object.keys(irregularNames).forEach(function(name) {
+    var row = irregularNames[name];
+    if (!row.futureCells) {
+      withheld.push({
+        name: row.name,
+        code: 'IRREGULAR_NO_FUTURE_SCHEDULE',
+        reason: row.name +
+          ' has no explicit future amount and timing, so it was not added as expected income. Historical receipts were not assumed to recur and were not added to current cash.'
+      });
+    }
+  });
+
+  var recurringMonthly = 0;
+  sources.forEach(function(row) {
+    recurringMonthly = round2_(recurringMonthly + Number(row.monthlyEquivalent || 0));
+  });
+
+  return {
+    currentCashSource:
+      'SYS - Accounts current balances and Balance As Of dates after saved Use Policy and Min Buffer',
+    qualifier: qualifier,
+    snapshotMonthKey: snapshotMonthKey,
+    snapshotMixed: mixed === true,
+    recurringMonthly: recurringMonthly,
+    sources: sources,
+    datedEvents: datedEvents,
+    inflowsByMonth: inflowsByMonth,
+    withheld: withheld,
+    assumptions: assumptions
+  };
+}
+
+function debtPayoffActionOption_(key, title, extras) {
+  extras = extras || {};
+  return {
+    key: key,
+    title: title,
+    amount: extras.amount != null ? extras.amount : null,
+    amountKnown: extras.amountKnown === true,
+    supported: extras.supported === true,
+    withheld: extras.withheld === true,
+    why: extras.why || '',
+    timing: extras.timing || '',
+    reserveEffect: extras.reserveEffect || '',
+    qualifier: extras.qualifier || '',
+    unknowns: extras.unknowns || []
+  };
+}
+
+/**
+ * Keep eligible cash vs a lump from cash above reserve vs sustainable
+ * monthly extra. Does not recommend a HELOC transfer, change debt order,
+ * or write workbook values.
+ */
+function buildDebtPayoffKeepLumpRecurringComparison_(input, supported) {
+  input = input || {};
+  supported = supported || {};
+  var plan = supported.expectedIncomePlan || buildDebtPayoffExpectedIncomePlan_(input);
+  var qualifier = plan.qualifier || debtPayoffExpectedIncomeQualifier_();
+  var usable = supported.usableCashAfterBuffers;
+  var usableKnown = usable != null && isFinite(Number(usable));
+  var reserve = supported.requiredReserveAmount;
+  var reserveKnown = reserve != null && isFinite(Number(reserve));
+  var surplus = supported.recurringSurplusBeforeReserve;
+  var surplusKnown = surplus != null && isFinite(Number(surplus));
+  var unknowns = (plan.withheld || []).map(function(row) {
+    return row.reason || row.code;
+  }).filter(function(line) { return !!line; });
+  if (supported.available !== true && supported.blockers && supported.blockers.length) {
+    (supported.blockers || []).forEach(function(row) {
+      if (row && (row.reason || row.code)) unknowns.push(row.reason || row.code);
+    });
+  }
+
+  var keepWhy = usableKnown
+    ? ('Eligible cash currently on hand is ' +
+      debtPayoffCashSafetyMoneyLabel_(usable) +
+      ' from SYS - Accounts after Use Policy and Min Buffer. Historical Cash Flow receipts were not added.')
+    : 'Eligible cash currently on hand could not be proven from SYS - Accounts. Missing balances were not treated as $0.';
+  var keep = debtPayoffActionOption_('keepCash', 'Keep eligible cash', {
+    amount: usableKnown ? round2_(Number(usable)) : null,
+    amountKnown: usableKnown,
+    supported: usableKnown,
+    withheld: !usableKnown,
+    why: keepWhy,
+    timing: 'Now, from the latest per-account balances and Balance As Of dates',
+    reserveEffect: usableKnown && reserveKnown
+      ? (Number(usable) + 0.005 < Number(reserve)
+        ? 'Usable cash is still below This Week’s canonical reserve, so keeping cash does not create extra to spend.'
+        : 'Keeping this cash leaves the protected reserve untouched.')
+      : 'Reserve effect is unknown until usable cash and This Week’s canonical reserve are both proven.',
+    unknowns: usableKnown ? [] : unknowns.slice()
+  });
+
+  var recurringAmount = 0;
+  var recurringSupported = false;
+  var recurringWithheld = true;
+  var recurringWhy = 'A sustainable monthly extra cannot be recommended from current facts.';
+  if (supported.available === true) {
+    if (supported.reserveProtects) {
+      recurringWhy = 'Usable cash after buffers does not yet cover This Week’s canonical reserve, so no extra debt payment is recommended.';
+      recurringWithheld = false;
+    } else if (supported.futureReserveProtects) {
+      recurringWhy = (supported.cashSafety && supported.cashSafety.reason) ||
+        'A later month would fall below This Week’s canonical reserve, so no extra debt payment is recommended.';
+      recurringWithheld = false;
+    } else if (supported.deficit === true || !(Number(supported.amount) > 0.005)) {
+      recurringAmount = 0;
+      recurringWithheld = false;
+      recurringWhy = 'Expected recurring income after required bills, debt minimums, investment policy floors, planned expenses, and the reserve walk does not leave a sustainable monthly extra.';
+    } else {
+      recurringAmount = round2_(Number(supported.amount) || 0);
+      recurringSupported = true;
+      recurringWithheld = false;
+      recurringWhy = 'This monthly extra is supported by expected Cisco pay and rental income after required bills, debt minimums, investment policy floors, planned expenses, and the reserve walk. Amounts are ' +
+        qualifier + '.';
+    }
+  } else {
+    recurringWhy = (supported.blockers && supported.blockers[0] &&
+      (supported.blockers[0].reason || supported.blockers[0].code)) ||
+      recurringWhy;
+  }
+  var recurring = debtPayoffActionOption_('recurringExtra', 'Sustainable recurring extra', {
+    amount: supported.available === true ? recurringAmount : null,
+    amountKnown: supported.available === true,
+    supported: recurringSupported,
+    withheld: recurringWithheld,
+    why: recurringWhy,
+    timing: recurringSupported ? 'Monthly, while expected income and commitments hold' : '',
+    reserveEffect: recurringSupported
+      ? 'Each month-end in the 3-month cash-safety walk stays at or above the protected reserve.'
+      : 'No recurring extra is taken from the protected reserve.',
+    qualifier: qualifier,
+    unknowns: recurringWithheld ? unknowns.slice() : []
+  });
+
+  var lumpAmount = null;
+  var lumpKnown = false;
+  var lumpSupported = false;
+  var lumpWithheld = true;
+  var lumpWhy = 'A one-time lump-sum payment cannot be evaluated from current facts.';
+  var lumpTiming = '';
+  var lumpReserve = '';
+  var lumpUnknowns = [];
+  var bonusUnknown = (plan.withheld || []).some(function(row) {
+    return row && (
+      row.code === 'BONUS_TIMING_UNKNOWN' ||
+      row.code === 'BONUS_SNAPSHOT_MIXED' ||
+      row.code === 'BONUS_AMOUNT_UNKNOWN'
+    );
+  });
+  if (bonusUnknown) {
+    lumpWhy = 'A lump-sum payment is withheld because expected bonus timing or amount relative to current cash is unknown. Unknown values were not replaced with $0.';
+    lumpUnknowns = unknowns.slice();
+  } else if (supported.available !== true) {
+    lumpWhy = (supported.blockers && supported.blockers[0] &&
+      (supported.blockers[0].reason || supported.blockers[0].code)) || lumpWhy;
+    lumpUnknowns = unknowns.slice();
+  } else if (!usableKnown || !reserveKnown || !surplusKnown) {
+    lumpWhy = 'Usable cash, recurring surplus, or the canonical reserve could not be proven for the lump-sum cash-safety check. Missing values were not replaced with $0.';
+    lumpUnknowns = unknowns.slice();
+  } else if (supported.reserveProtects) {
+    lumpAmount = 0;
+    lumpKnown = true;
+    lumpWithheld = false;
+    lumpWhy = 'Usable cash after buffers does not yet cover This Week’s canonical reserve, so no lump-sum payment from cash above the reserve is available.';
+    lumpReserve = 'The protected reserve is still uncovered, so no cash above reserve exists.';
+  } else {
+    var lumpSafety = evaluateDebtPayoffFutureCashSafety_({
+      asOfDate: input.asOfDate,
+      startingCash: usable,
+      surplus: surplus,
+      requiredReserve: reserve,
+      reserveUpcomingAmount: input.reserveUpcomingAmount,
+      upcomingExpenses: input.upcomingExpenses || [],
+      upcomingUnavailable: input.upcomingUnavailable,
+      upcomingUnavailableReason: input.upcomingUnavailableReason,
+      upcomingLocation: input.upcomingLocation,
+      expectedInflowsByMonth: plan.inflowsByMonth
+    });
+    if (lumpSafety.ok !== true) {
+      lumpWhy = (lumpSafety.blockers && lumpSafety.blockers[0] &&
+        lumpSafety.blockers[0].reason) || lumpWhy;
+      lumpUnknowns = (lumpSafety.blockers || []).map(function(row) {
+        return row && (row.reason || row.code);
+      }).filter(function(line) { return !!line; });
+    } else {
+      var cashSafety = lumpSafety.cashSafety || {};
+      var reserveFloor = debtPayoffCashSafetyReserveFloor_(
+        reserve, input.reserveUpcomingAmount);
+      var cashAboveReserve = reserveFloor == null
+        ? null
+        : round2_(Math.max(0, Number(usable) - Number(reserveFloor)));
+      lumpKnown = cashSafety.oneTimeAllocationEvaluated === true;
+      lumpAmount = lumpKnown ? cashSafety.oneTimeAmount : null;
+      if (lumpKnown && cashAboveReserve != null && lumpAmount != null) {
+        lumpAmount = round2_(Math.min(Number(lumpAmount), cashAboveReserve));
+      }
+      lumpWithheld = !lumpKnown || cashSafety.oneTimeLimitedToThreeMonths === true;
+      lumpSupported = lumpKnown && Number(lumpAmount) > 0.005 && !lumpWithheld;
+      lumpWhy = cashSafety.oneTimeReason || cashSafety.reason || lumpWhy;
+      if (lumpSupported) {
+        lumpWhy = 'A one-time payment of ' +
+          debtPayoffCashSafetyMoneyLabel_(lumpAmount) +
+          ' from cash above the protected reserve still leaves month-end cash at or above that reserve after expected income, required bills, debt minimums, investment policy floors, and planned expenses. Expected amounts are ' +
+          qualifier + '. This is not a HELOC transfer.';
+        lumpTiming = 'Once, from cash currently above the protected reserve';
+        lumpReserve = 'The 12-month cash-safety walk stays at or above the protected reserve.';
+      } else if (lumpKnown && !(Number(lumpAmount) > 0.005)) {
+        lumpWithheld = false;
+        lumpWhy = cashSafety.oneTimeReason ||
+          'No lump-sum payment from cash above the protected reserve keeps every month at or above that reserve.';
+        lumpReserve = cashSafety.oneTimeBaselineBreachMonthKey
+          ? ('Even $0 extra would fall below the protected reserve in ' +
+            cashSafety.oneTimeBaselineBreachMonthKey + '.')
+          : 'No cash above the protected reserve is labeled safe to pay as a lump.';
+      }
+    }
+  }
+  var lump = debtPayoffActionOption_('lumpSum', 'Lump-sum payoff from cash above reserve', {
+    amount: lumpAmount,
+    amountKnown: lumpKnown,
+    supported: lumpSupported,
+    withheld: lumpWithheld,
+    why: lumpWhy,
+    timing: lumpTiming,
+    reserveEffect: lumpReserve,
+    qualifier: qualifier,
+    unknowns: lumpUnknowns
+  });
+
+  return {
+    available: true,
+    persisted: false,
+    extraIsAffordable: null,
+    currentRecommendationUnchanged: !(recurringSupported || lumpSupported),
+    helocRecommended: false,
+    currentCashSource: plan.currentCashSource,
+    qualifier: qualifier,
+    expectedIncomePlan: plan,
+    keepCash: keep,
+    lumpSum: lump,
+    recurringExtra: recurring,
+    options: [keep, lump, recurring],
+    assumptions: (plan.assumptions || []).concat([
+      'This comparison does not recommend a HELOC transfer, does not change debt ordering, and does not change This Week, payment flows, or workbook values.',
+      'Cisco bonuses are placed in February and September from the saved yearly Expected Amount. They are not added to recurring monthly income and are not taken from historical bonus month cells.'
+    ])
+  };
+}
+
+function debtPayoffAccountAsOfDisplay_(input) {
+  input = input || {};
+  var dates = [];
+  (input.accountBalanceAsOf || []).forEach(function(account) {
+    var iso = String(account && account.balanceAsOf || '').trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) dates.push(iso);
+  });
+  if (!dates.length && input.openingSnapshotDate &&
+      /^\d{4}-\d{2}-\d{2}$/.test(String(input.openingSnapshotDate))) {
+    dates.push(String(input.openingSnapshotDate));
+  }
+  if (!dates.length && input.openingSnapshotEarliestDate &&
+      /^\d{4}-\d{2}-\d{2}$/.test(String(input.openingSnapshotEarliestDate))) {
+    dates.push(String(input.openingSnapshotEarliestDate));
+  }
+  if (input.openingSnapshotLatestDate &&
+      /^\d{4}-\d{2}-\d{2}$/.test(String(input.openingSnapshotLatestDate)) &&
+      dates.indexOf(String(input.openingSnapshotLatestDate)) === -1) {
+    dates.push(String(input.openingSnapshotLatestDate));
+  }
+  dates.sort();
+  var unique = [];
+  dates.forEach(function(iso) {
+    if (unique.indexOf(iso) === -1) unique.push(iso);
+  });
+  return {
+    mixed: unique.length > 1 || input.openingSnapshotMixed === true,
+    known: unique.length === 1 && input.openingSnapshotMixed !== true,
+    incomplete: unique.length === 0,
+    date: unique.length === 1 ? unique[0] : '',
+    earliestDate: unique[0] || '',
+    latestDate: unique.length ? unique[unique.length - 1] : ''
+  };
+}
+
+function attachDebtPayoffActionComparison_(result, input) {
+  result = result || {};
+  result.expectedIncomePlan = buildDebtPayoffExpectedIncomePlan_(input);
+  result.keepLumpRecurringComparison = buildDebtPayoffKeepLumpRecurringComparison_(
+    input, result);
+  result.accountAsOf = debtPayoffAccountAsOfDisplay_(input);
+  return result;
 }
 
 function debtPayoffRawIncomeIsExcluded_(rawPayee) {
@@ -4908,10 +5468,14 @@ function evaluateDebtPayoffOneTimeHorizon_(input, reserveFloor) {
     asOfDate, DEBT_PAYOFF_CASH_SAFETY_HORIZON_MONTHS_, input.upcomingExpenses);
   var months12 = debtPayoffBuildCashSafetyMonths_(
     asOfDate, DEBT_PAYOFF_ONE_TIME_HORIZON_MONTHS_, input.upcomingExpenses);
+  var walkOpts = {
+    inflowsByMonth: input.expectedInflowsByMonth || {}
+  };
   var threeMonth = debtPayoffMaxOneTimePreservingReserve_(
-    start, surplus, reserveFloor, months3);
+    start, surplus, reserveFloor, months3, walkOpts);
   result.threeMonthAmount = threeMonth.amount;
-  var atZero12 = debtPayoffWalkCashSafety_(start, surplus, 0, reserveFloor, months12);
+  var atZero12 = debtPayoffWalkCashSafety_(
+    start, surplus, 0, reserveFloor, months12, walkOpts);
   if (!atZero12.ok) {
     result.evaluated = true;
     result.amount = 0;
@@ -4930,7 +5494,7 @@ function evaluateDebtPayoffOneTimeHorizon_(input, reserveFloor) {
     return result;
   }
   var oneTime12 = debtPayoffMaxOneTimePreservingReserve_(
-    start, surplus, reserveFloor, months12);
+    start, surplus, reserveFloor, months12, walkOpts);
   result.evaluated = true;
   result.amount = oneTime12.amount;
   result.tightMonthKey = oneTime12.tightMonthKey;
@@ -5049,15 +5613,18 @@ function evaluateDebtPayoffFutureCashSafety_(input) {
       { key: 'month-3', upcomingAmount: 0, obligations: [] }
     ];
   }
+  var walkOpts = {
+    inflowsByMonth: input.expectedInflowsByMonth || {}
+  };
   var extraCap = debtPayoffMaxExtraPreservingReserve_(
-    start, surplus, reserveFloor, months);
+    start, surplus, reserveFloor, months, walkOpts);
   var atCap = debtPayoffWalkCashSafety_(
-    start, surplus, extraCap, reserveFloor, months);
+    start, surplus, extraCap, reserveFloor, months, walkOpts);
   var atZero = extraCap <= 0.005
     ? atCap
-    : debtPayoffWalkCashSafety_(start, surplus, 0, reserveFloor, months);
+    : debtPayoffWalkCashSafety_(start, surplus, 0, reserveFloor, months, walkOpts);
   var atSurplus = surplus > 0.005 && extraCap + 0.005 < surplus
-    ? debtPayoffWalkCashSafety_(start, surplus, surplus, reserveFloor, months)
+    ? debtPayoffWalkCashSafety_(start, surplus, surplus, reserveFloor, months, walkOpts)
     : atCap;
   var lastKey = months.length ? months[months.length - 1].key : '';
   var outsideHorizon = hasAsOf
@@ -5547,7 +6114,7 @@ function buildDebtPayoffSupportedMonthlyExtra_(input) {
     usable + 0.005 < Number(requiredReserve);
 
   if (blockers.length) {
-    return {
+    return attachDebtPayoffActionComparison_({
       available: false,
       amount: null,
       label: 'Estimate',
@@ -5573,7 +6140,7 @@ function buildDebtPayoffSupportedMonthlyExtra_(input) {
         ? 'HYPOTHETICAL_PAUSE'
         : 'STANDING_WEEKLY_FLOOR_TIMES_52_DIV_12',
       policyFloorsIncluded: !pausePolicyFloors
-    };
+    }, input);
   }
 
   if (pausePolicyFloors) {
@@ -5600,7 +6167,7 @@ function buildDebtPayoffSupportedMonthlyExtra_(input) {
     });
     if (safety.ok !== true) {
       if (!deficit) {
-        return {
+        return attachDebtPayoffActionComparison_({
           available: false,
           amount: null,
           label: 'Estimate',
@@ -5627,7 +6194,7 @@ function buildDebtPayoffSupportedMonthlyExtra_(input) {
             ? 'HYPOTHETICAL_PAUSE'
             : 'STANDING_WEEKLY_FLOOR_TIMES_52_DIV_12',
           policyFloorsIncluded: !pausePolicyFloors
-        };
+        }, input);
       }
     } else {
       cashSafety = safety.cashSafety;
@@ -5639,7 +6206,7 @@ function buildDebtPayoffSupportedMonthlyExtra_(input) {
     }
   }
 
-  return {
+  return attachDebtPayoffActionComparison_({
     available: true,
     amount: round2_(amount),
     label: 'Estimate',
@@ -5677,7 +6244,7 @@ function buildDebtPayoffSupportedMonthlyExtra_(input) {
       ? 'HYPOTHETICAL_PAUSE'
       : 'STANDING_WEEKLY_FLOOR_TIMES_52_DIV_12',
     policyFloorsIncluded: !pausePolicyFloors
-  };
+  }, input);
 }
 
 function collectDebtPayoffSupportedMonthlyExtraInput_(ss, debts, accounts) {
@@ -5775,6 +6342,7 @@ function collectDebtPayoffSupportedMonthlyExtraInput_(ss, debts, accounts) {
     upcomingUnavailableReason: upcomingRead.reason || '',
     upcomingLocation: upcomingRead.location || DEBT_PAYOFF_CASH_SAFETY_LOCATION_,
     classifiedInflows: incomeRead.classifiedInflows || [],
+    irregularReceipts: incomeRead.irregularReceipts || [],
     accountBalanceAsOf: (accounts || []).map(function(account) {
       return {
         name: account && account.name || '',
@@ -5785,7 +6353,9 @@ function collectDebtPayoffSupportedMonthlyExtraInput_(ss, debts, accounts) {
     }),
     openingSnapshotDate: openingSnapshot.mixed ? '' : openingSnapshot.date,
     openingSnapshotKnown: openingSnapshot.known === true,
-    openingSnapshotMixed: openingSnapshot.mixed === true
+    openingSnapshotMixed: openingSnapshot.mixed === true,
+    openingSnapshotEarliestDate: openingSnapshot.earliestDate || '',
+    openingSnapshotLatestDate: openingSnapshot.latestDate || ''
   };
 }
 
@@ -5824,10 +6394,13 @@ function cloneDebtPayoffSupportedExtraInput_(input) {
     hypotheticalCommitmentReductionMonthly: 0,
     hypotheticalAdjustments: null,
     classifiedInflows: (input.classifiedInflows || []).slice(),
+    irregularReceipts: (input.irregularReceipts || []).slice(),
     accountBalanceAsOf: (input.accountBalanceAsOf || []).slice(),
     openingSnapshotDate: input.openingSnapshotDate || '',
     openingSnapshotKnown: input.openingSnapshotKnown === true,
-    openingSnapshotMixed: input.openingSnapshotMixed === true
+    openingSnapshotMixed: input.openingSnapshotMixed === true,
+    openingSnapshotEarliestDate: input.openingSnapshotEarliestDate || '',
+    openingSnapshotLatestDate: input.openingSnapshotLatestDate || ''
   };
 }
 
@@ -6069,6 +6642,77 @@ function collectDebtPayoffClassifiedStockSaleInflows_(display, values) {
     });
   }
   return inflows;
+}
+
+/**
+ * Filled month cells on income rows that are not Recurring=Yes.
+ * Historical receipts are not current cash. Future cells are expected
+ * income only when the sheet gives an explicit amount and month.
+ */
+function collectDebtPayoffIrregularIncomeReceipts_(display, values) {
+  display = display || [];
+  values = values || display;
+  var receipts = [];
+  if (!display.length) return receipts;
+  var headers = (display[0] || []).map(function(header) {
+    return String(header || '').trim();
+  });
+  var typeCol = -1;
+  var payeeCol = -1;
+  var activeCol = -1;
+  var recurringCol = -1;
+  var monthCols = [];
+  var c;
+  for (c = 0; c < headers.length; c++) {
+    var lower = headers[c].toLowerCase();
+    if (lower === 'type') typeCol = c;
+    else if (lower === 'payee') payeeCol = c;
+    else if (lower === 'active') activeCol = c;
+    else if (lower === 'recurring') recurringCol = c;
+    else if (typeof parseMonthHeader_ === 'function') {
+      var parsedMonth = parseMonthHeader_(headers[c]);
+      if (parsedMonth) {
+        monthCols.push({
+          col: c,
+          monthKey: debtPayoffMonthKeyFromDate_(parsedMonth)
+        });
+      }
+    }
+  }
+  if (typeCol < 0 || payeeCol < 0 || !monthCols.length) return receipts;
+  var r;
+  for (r = 1; r < display.length; r++) {
+    if (String(display[r][typeCol] || '').trim().toLowerCase() !== 'income') continue;
+    if (activeCol !== -1 && String(display[r][activeCol] || '').trim() &&
+        typeof normalizeYesNo_ === 'function' &&
+        normalizeYesNo_(display[r][activeCol]) === 'no') continue;
+    var payee = String(display[r][payeeCol] || '').trim();
+    if (!payee) continue;
+    if (typeof debtPayoffIncomeIsAssetSaleName_ === 'function' &&
+        debtPayoffIncomeIsAssetSaleName_(payee)) continue;
+    var recurring = recurringCol >= 0
+      ? debtPayoffParseRecurringStatus_(display[r][recurringCol])
+      : 'unknown';
+    if (recurring === 'yes') continue;
+    monthCols.forEach(function(month) {
+      var cell = debtPayoffParseKnownCashFlowIncomeAmount_(
+        values[r] && values[r][month.col],
+        display[r] && display[r][month.col]
+      );
+      if (!cell.known || !(Number(cell.amount) > 0.005)) return;
+      receipts.push({
+        source: payee,
+        name: payee,
+        amount: round2_(cell.amount),
+        monthKey: month.monthKey || '',
+        cellHeader: headers[month.col] || '',
+        recurringStatus: recurring,
+        alreadyInOpeningEligible: null,
+        timingUnknown: !month.monthKey
+      });
+    });
+  }
+  return receipts;
 }
 
 /**
@@ -6776,6 +7420,7 @@ function readDebtPayoffSupportedMonthlyExtraIncome_(ss, asOfDate) {
     ? debtPayoffParseCiscoBonusScenario_([], [])
     : null;
   var emptyClassified = [];
+  var emptyIrregular = [];
   // Read-only. Never self-heal schema here; the estimate must not write.
   try {
     if (typeof findLatestCashFlowYearWithIncome_ !== 'function' ||
@@ -6785,7 +7430,8 @@ function readDebtPayoffSupportedMonthlyExtraIncome_(ss, asOfDate) {
         cadenceUnconfirmed: false,
         sources: [],
         datedBonusScenario: emptyBonus,
-        classifiedInflows: emptyClassified
+        classifiedInflows: emptyClassified,
+        irregularReceipts: emptyIrregular
       };
     }
     var year = findLatestCashFlowYearWithIncome_(ss);
@@ -6795,7 +7441,8 @@ function readDebtPayoffSupportedMonthlyExtraIncome_(ss, asOfDate) {
         cadenceUnconfirmed: false,
         sources: [],
         datedBonusScenario: emptyBonus,
-        classifiedInflows: emptyClassified
+        classifiedInflows: emptyClassified,
+        irregularReceipts: emptyIrregular
       };
     }
     var sheet = getCashFlowSheet_(ss, year);
@@ -6808,11 +7455,15 @@ function readDebtPayoffSupportedMonthlyExtraIncome_(ss, asOfDate) {
         cadenceUnconfirmed: false,
         sources: [],
         datedBonusScenario: emptyBonus,
-        classifiedInflows: emptyClassified
+        classifiedInflows: emptyClassified,
+        irregularReceipts: emptyIrregular
       };
     }
     var classifiedInflows = typeof collectDebtPayoffClassifiedStockSaleInflows_ === 'function'
       ? collectDebtPayoffClassifiedStockSaleInflows_(display, values)
+      : [];
+    var irregularReceipts = typeof collectDebtPayoffIrregularIncomeReceipts_ === 'function'
+      ? collectDebtPayoffIrregularIncomeReceipts_(display, values)
       : [];
     var bonusScenario = debtPayoffParseCiscoBonusScenario_(display, values);
     var parsed = debtPayoffParseConfirmedCashFlowIncome_(display, values);
@@ -6824,7 +7475,8 @@ function readDebtPayoffSupportedMonthlyExtraIncome_(ss, asOfDate) {
         incompleteRows: parsed.incompleteRows || [],
         sources: [],
         datedBonusScenario: bonusScenario,
-        classifiedInflows: classifiedInflows
+        classifiedInflows: classifiedInflows,
+        irregularReceipts: irregularReceipts
       };
     }
     return {
@@ -6833,7 +7485,8 @@ function readDebtPayoffSupportedMonthlyExtraIncome_(ss, asOfDate) {
       incompleteRows: [],
       sources: parsed.sources,
       datedBonusScenario: bonusScenario,
-      classifiedInflows: classifiedInflows
+      classifiedInflows: classifiedInflows,
+      irregularReceipts: irregularReceipts
     };
   } catch (e) {
     return {
@@ -6841,7 +7494,8 @@ function readDebtPayoffSupportedMonthlyExtraIncome_(ss, asOfDate) {
       cadenceUnconfirmed: false,
       sources: [],
       datedBonusScenario: emptyBonus,
-      classifiedInflows: emptyClassified
+      classifiedInflows: emptyClassified,
+      irregularReceipts: emptyIrregular
     };
   }
 }

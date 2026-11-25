@@ -7,6 +7,9 @@ var __debtPayoffStrategyRequestId_ = 0;
 var __debtPayoffReadInFlight_ = false;
 var __debtPayoffRecInFlight_ = false;
 var __debtPayoffPositionInFlight_ = false;
+var __debtPayoffPositionLoadedRequestId_ = 0;
+var __debtPayoffPositionBound_ = false;
+var __debtPayoffHouseholdLoadedRequestId_ = 0;
 var __debtPayoffRecFailed_ = false;
 var DEBT_PAYOFF_SCENARIO_BONUS_NAMES_ = ['Cisco Mid Year Bonus', 'Cisco End Year Bonus'];
 var __debtPayoffHouseholdPlanMeta_ = null;
@@ -56,14 +59,32 @@ function failDebtPayoffRecommendationLoad_(err) {
   );
 }
 
+function bindDebtPayoffPositionLazyLoad_() {
+  if (__debtPayoffPositionBound_) return;
+  var details = document.getElementById('debt_payoff_position_details');
+  if (!details || !details.addEventListener) return;
+  __debtPayoffPositionBound_ = true;
+  details.addEventListener('toggle', function() {
+    if (details.open) loadDebtPayoffPositionSection_(__debtPayoffReadRequestId_);
+  });
+}
+
+function maybeLoadDebtPayoffPositionIfOpen_(requestId) {
+  var details = document.getElementById('debt_payoff_position_details');
+  if (details && details.open) loadDebtPayoffPositionSection_(requestId);
+}
+
 function loadDebtPayoffReadSection() {
   var requestId = ++__debtPayoffReadRequestId_;
   __debtPayoffStrategyRequestId_ += 1;
   __debtPayoffReadInFlight_ = true;
   __debtPayoffRecInFlight_ = true;
-  __debtPayoffPositionInFlight_ = true;
+  __debtPayoffPositionInFlight_ = false;
+  __debtPayoffPositionLoadedRequestId_ = 0;
+  __debtPayoffHouseholdLoadedRequestId_ = 0;
   __debtPayoffRecFailed_ = false;
   __debtPayoffReadCache = null;
+  bindDebtPayoffPositionLazyLoad_();
   var statusEl = document.getElementById('debt_payoff_read_status');
   var wrap = document.getElementById('debt_payoff_read_table_wrap');
   if (statusEl) {
@@ -89,9 +110,7 @@ function loadDebtPayoffReadSection() {
   }
   if (householdWrap) householdWrap.innerHTML = '';
   if (calcWrap) calcWrap.innerHTML = '';
-  if (wrap) {
-    wrap.innerHTML = debtPayoffLoadingHtml_('Loading payoff data…');
-  }
+  if (wrap) wrap.innerHTML = '';
 
   google.script.run
     .withSuccessHandler(function(data) {
@@ -115,20 +134,27 @@ function loadDebtPayoffReadSection() {
       } catch (err) {
         failDebtPayoffRecommendationLoad_(err);
       }
-      loadDebtPayoffPositionSection_(requestId);
       settleDebtPayoffReadInFlight_();
+      maybeLoadDebtPayoffPositionIfOpen_(requestId);
     })
     .withFailureHandler(function(err) {
       if (requestId !== __debtPayoffReadRequestId_) return;
       __debtPayoffRecInFlight_ = false;
       failDebtPayoffRecommendationLoad_(err);
-      loadDebtPayoffPositionSection_(requestId);
       settleDebtPayoffReadInFlight_();
+      maybeLoadDebtPayoffPositionIfOpen_(requestId);
     })
     .getDebtPayoffRecommendationData();
 }
 
 function loadDebtPayoffPositionSection_(requestId) {
+  if (requestId !== __debtPayoffReadRequestId_) return;
+  if (__debtPayoffPositionLoadedRequestId_ === requestId) return;
+  if (__debtPayoffPositionInFlight_) return;
+  __debtPayoffPositionInFlight_ = true;
+  __debtPayoffReadInFlight_ = true;
+  var wrap = document.getElementById('debt_payoff_read_table_wrap');
+  if (wrap) wrap.innerHTML = debtPayoffLoadingHtml_('Loading payoff data…');
   google.script.run
     .withSuccessHandler(function(data) {
       if (requestId !== __debtPayoffReadRequestId_) return;
@@ -141,6 +167,7 @@ function loadDebtPayoffPositionSection_(requestId) {
       }
       try {
         renderDebtPayoffPositionData_(data);
+        __debtPayoffPositionLoadedRequestId_ = requestId;
       } catch (err) {
         failDebtPayoffReadLoad_(wrap, err);
       }
@@ -536,7 +563,6 @@ function formatDebtPayoffRecommendedExtraAmount_(rec, supported) {
       isFinite(Number(rec.monthlyExtra))) {
     return fmtCurrency(rec.monthlyExtra);
   }
-  if (rec && rec.monthlyExtra === 0) return '$0 extra this month';
   if (rec && rec.monthlyExtra != null && isFinite(Number(rec.monthlyExtra))) {
     return fmtCurrency(rec.monthlyExtra);
   }
@@ -719,6 +745,89 @@ function debtPayoffOneTimeWhyRepeatsReserveWarning_(why) {
   if (!text) return false;
   return /usable cash/i.test(text) &&
     /(does not yet cover|fall(?:s)? below|below the (?:protected |canonical )?reserve)/i.test(text);
+}
+
+function renderDebtPayoffKeepLumpRecurringHtml_(comparison) {
+  if (!comparison) return '';
+  var parts = [];
+  parts.push('<section class="debt-payoff-one-time debt-payoff-action-compare-wrap" id="debt_payoff_keep_lump_recurring" aria-label="Keep cash, lump-sum payoff, and recurring extra">');
+  parts.push('<div class="debt-payoff-overall-head">Keep cash, lump-sum payoff, or recurring extra</div>');
+  parts.push('<p class="muted">Current cash is the latest saved bank-account balances after Use Policy and Min Buffer. This comparison does not recommend a HELOC transfer and does not change This Week or payments.</p>');
+  var options = comparison.options || [
+    comparison.keepCash, comparison.lumpSum, comparison.recurringExtra
+  ];
+  parts.push('<div class="debt-payoff-one-time-compare debt-payoff-action-compare">');
+  options.forEach(function(option) {
+    if (!option) return;
+    parts.push('<div class="debt-payoff-one-time-compare-item">');
+    parts.push('<span class="debt-payoff-summary-label">' + escapeHtml(option.title || '') + '</span>');
+    var amountText = option.amountKnown !== true || option.amount == null
+      ? '—'
+      : (typeof fmtCurrency === 'function' ? fmtCurrency(option.amount) : String(option.amount));
+    parts.push('<span class="debt-payoff-summary-value debt-payoff-one-time-outcome">' +
+      escapeHtml(amountText) + '</span>');
+    if (option.timing) {
+      parts.push('<span class="muted">' + escapeHtml(option.timing) + '</span>');
+    }
+    if (option.why) {
+      parts.push('<p>' + escapeHtml(option.why) + '</p>');
+    }
+    if (option.reserveEffect) {
+      parts.push('<p class="muted">' + escapeHtml(option.reserveEffect) + '</p>');
+    }
+    if (option.withheld === true || (option.unknowns && option.unknowns.length)) {
+      parts.push('<p class="debt-payoff-tone-unknown"><span class="debt-payoff-tone-label">Unknown data</span> ' +
+        escapeHtml((option.unknowns && option.unknowns[0]) ||
+          'Required timing or amounts are missing, so this option is withheld.') +
+        '</p>');
+    }
+    parts.push('</div>');
+  });
+  parts.push('</div>');
+  var plan = comparison.expectedIncomePlan || {};
+  var events = plan.datedEvents || [];
+  var sources = plan.sources || [];
+  if (sources.length || events.length || (plan.withheld && plan.withheld.length)) {
+    parts.push('<details class="debt-payoff-details debt-payoff-nested-details">');
+    parts.push('<summary>Expected income used in this comparison</summary>');
+    parts.push('<div class="debt-payoff-details-body">');
+    if (sources.length) {
+      parts.push('<ul>');
+      sources.forEach(function(row) {
+        var amount = row.monthlyEquivalent == null
+          ? '—'
+          : (typeof fmtCurrency === 'function' ? fmtCurrency(row.monthlyEquivalent) : String(row.monthlyEquivalent));
+        parts.push('<li>' + escapeHtml(row.name || 'Income') +
+          (row.cadenceLabel ? ' (' + escapeHtml(row.cadenceLabel) + ')' : '') +
+          ': ' + escapeHtml(amount) + ' monthly equivalent.</li>');
+      });
+      parts.push('</ul>');
+    }
+    if (events.length) {
+      parts.push('<p><strong>Dated expected amounts</strong></p><ul>');
+      events.forEach(function(row) {
+        var amount = row.amount == null
+          ? '—'
+          : (typeof fmtCurrency === 'function' ? fmtCurrency(row.amount) : String(row.amount));
+        parts.push('<li>' + escapeHtml(row.name || 'Income') +
+          (row.monthKey ? ' in ' + escapeHtml(row.monthKey) : '') +
+          ': ' + escapeHtml(amount) +
+          (row.included === true ? '' : ' — not added as future income') +
+          '.</li>');
+      });
+      parts.push('</ul>');
+    }
+    if (plan.withheld && plan.withheld.length) {
+      parts.push('<p><strong>Not included</strong></p><ul>');
+      plan.withheld.forEach(function(row) {
+        parts.push('<li>' + escapeHtml(row.reason || row.code || 'Unknown expected income was withheld.') + '</li>');
+      });
+      parts.push('</ul>');
+    }
+    parts.push('</div></details>');
+  }
+  parts.push('</section>');
+  return parts.join('');
 }
 
 function renderDebtPayoffOneTimeAllocationHtml_(oneTime) {
@@ -1226,9 +1335,10 @@ function renderDebtPayoffCashPictureHtml_(rec, supported) {
   parts.push('</p>');
   if (Number(picture.shortfall) > 0.005) {
     parts.push('<p class="debt-payoff-cash-picture-shortfall debt-payoff-tone-deficit">');
-    parts.push('<span class="debt-payoff-cash-picture-label">Monthly shortfall</span>');
+    parts.push('<span class="debt-payoff-cash-picture-label">Modeled planning estimate</span>');
     parts.push('<span class="debt-payoff-cash-picture-value">' +
       debtPayoffMoneyText_(picture.shortfall) + '</span>');
+    parts.push('<span class="muted">Modeled monthly gap, not actual monthly loss.</span>');
     parts.push('</p>');
   }
   parts.push('</div>');
@@ -1277,6 +1387,326 @@ function renderDebtPayoffBreakEvenHtml_(rec, supported) {
     cashPicture + whyZero + '</section>';
 }
 
+function formatDebtPayoffAsOfDate_(iso) {
+  var match = String(iso || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return String(iso || '').trim();
+  var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  var month = months[Number(match[2]) - 1];
+  if (!month) return String(iso || '').trim();
+  return month + ' ' + Number(match[3]) + ', ' + match[1];
+}
+
+function debtPayoffTodayIso_() {
+  var today = new Date();
+  var month = String(today.getMonth() + 1);
+  if (month.length < 2) month = '0' + month;
+  var day = String(today.getDate());
+  if (day.length < 2) day = '0' + day;
+  return today.getFullYear() + '-' + month + '-' + day;
+}
+
+function debtPayoffResolveAccountAsOf_(rec, supported) {
+  return (rec && rec.accountAsOf) ||
+    (supported && supported.accountAsOf) ||
+    null;
+}
+
+function renderDebtPayoffAccountAsOfHtml_(rec, supported) {
+  var asOf = debtPayoffResolveAccountAsOf_(rec, supported);
+  if (!asOf) return '';
+  if (asOf.mixed === true) {
+    var range = '';
+    if (asOf.earliestDate && asOf.latestDate && asOf.earliestDate !== asOf.latestDate) {
+      range = ' (from ' + formatDebtPayoffAsOfDate_(asOf.earliestDate) +
+        ' to ' + formatDebtPayoffAsOfDate_(asOf.latestDate) + ')';
+    }
+    return '<p class="muted debt-payoff-as-of">Account balances are from mixed dates' +
+      escapeHtml(range) +
+      '. This is based on last saved balances, not today’s cash. Update accounts in Monthly Review or Assets &amp; Liabilities to refresh these numbers.</p>';
+  }
+  var iso = asOf.date || asOf.latestDate || '';
+  if (!iso) {
+    return asOf.incomplete === true
+      ? '<p class="muted debt-payoff-as-of">Account balance dates are missing. This plan does not treat missing dates as today. Update accounts in Monthly Review or Assets &amp; Liabilities to refresh these numbers.</p>'
+      : '';
+  }
+  var label = formatDebtPayoffAsOfDate_(iso);
+  var today = debtPayoffTodayIso_();
+  if (iso !== today) {
+    return '<p class="muted debt-payoff-as-of">Based on last saved balances as of ' +
+      escapeHtml(label) +
+      '. This does not reflect today’s cash. Update accounts in Monthly Review or Assets &amp; Liabilities to refresh these numbers.</p>';
+  }
+  return '<p class="muted debt-payoff-as-of">Account balances as of ' +
+    escapeHtml(label) +
+    '. Update accounts in Monthly Review or Assets &amp; Liabilities to refresh these numbers.</p>';
+}
+
+function renderDebtPayoffYourPlanBriefWhy_(rec, supported) {
+  rec = rec || {};
+  supported = supported || {};
+  if (rec.code === 'FACTS_MISSING' || supported.available !== true) {
+    return 'Required facts are missing, so no extra payment is recommended.';
+  }
+  var usable = supported.usableCashAfterBuffers != null
+    ? supported.usableCashAfterBuffers
+    : (rec.protection && rec.protection.usableCashAfterBuffers);
+  var reserve = supported.requiredReserveAmount != null
+    ? supported.requiredReserveAmount
+    : (rec.protection && rec.protection.requiredReserveAmount);
+  var usableText = (usable != null && isFinite(Number(usable)) && typeof fmtCurrency === 'function')
+    ? fmtCurrency(usable)
+    : 'unknown';
+  var reserveText = (reserve != null && isFinite(Number(reserve)) && typeof fmtCurrency === 'function')
+    ? fmtCurrency(reserve)
+    : 'unknown';
+  var reserveMet = usable != null && reserve != null &&
+    isFinite(Number(usable)) && isFinite(Number(reserve)) &&
+    Number(usable) + 0.005 >= Number(reserve);
+  if (rec.code === 'RESERVE_PROTECTS' || supported.reserveProtects === true ||
+      (usable != null && reserve != null && isFinite(Number(usable)) &&
+        isFinite(Number(reserve)) && Number(usable) + 0.005 < Number(reserve))) {
+    return 'Cash after buffers is ' + usableText +
+      '. The protected reserve of ' + reserveText + ' is not met.';
+  }
+  if (rec.code === 'FUTURE_RESERVE_BREACH' || supported.futureReserveProtects === true) {
+    return 'Cash after buffers is ' + usableText +
+      '. A later required payment would drop cash below the protected reserve of ' +
+      reserveText + '.';
+  }
+  if (rec.state === 'RECOMMENDED') {
+    return 'Cash after buffers is ' + usableText +
+      '. The protected reserve of ' + reserveText + ' is met.';
+  }
+  if (rec.code === 'NO_SURPLUS' || supported.deficit === true || rec.monthlyExtra === 0) {
+    if (reserveMet) {
+      return 'Cash after buffers is ' + usableText +
+        '. The protected reserve is met, but expected income does not cover required bills and debt minimums.';
+    }
+    return 'Cash after buffers is ' + usableText +
+      '. The protected reserve of ' + reserveText + ' is not met.';
+  }
+  return 'Cash after buffers is ' + usableText +
+    '. The protected reserve of ' + reserveText +
+    (reserveMet ? ' is met.' : ' is not met.');
+}
+
+function renderDebtPayoffYourPlanAction_(rec, supported, next, factsMissing) {
+  if (factsMissing) {
+    return 'A monthly extra cannot be recommended.';
+  }
+  if (rec && rec.state === 'RECOMMENDED') {
+    return 'Pay extra this month using ' +
+      (rec.strategyTitle || 'Avalanche (highest APR first)') + '.';
+  }
+  if (next && next.actionKey === 'PAY_HIGH_APR_DEBT' && rec && rec.state === 'RECOMMENDED') {
+    return renderDebtPayoffNextDollarLead_(rec, next);
+  }
+  return 'No extra payment this month.';
+}
+
+function renderDebtPayoffExpectedIncomeNoteHtml_(rec, supported) {
+  var plan = (rec && rec.expectedIncomePlan) ||
+    (supported && supported.expectedIncomePlan) ||
+    (rec && rec.keepLumpRecurringComparison && rec.keepLumpRecurringComparison.expectedIncomePlan) ||
+    (supported && supported.keepLumpRecurringComparison &&
+      supported.keepLumpRecurringComparison.expectedIncomePlan) ||
+    null;
+  if (!plan) return '';
+  var hasIncome = (plan.sources && plan.sources.length) ||
+    (plan.datedEvents && plan.datedEvents.length);
+  if (!hasIncome) return '';
+  return '<p class="muted debt-payoff-expected-note debt-payoff-footnote">Paycheck, rent, and scheduled bonuses are expected and may change.</p>';
+}
+
+function renderDebtPayoffIncomeDetailsHtml_(rec, supported) {
+  var plan = (rec && rec.expectedIncomePlan) ||
+    (supported && supported.expectedIncomePlan) ||
+    (rec && rec.keepLumpRecurringComparison && rec.keepLumpRecurringComparison.expectedIncomePlan) ||
+    (supported && supported.keepLumpRecurringComparison &&
+      supported.keepLumpRecurringComparison.expectedIncomePlan) ||
+    null;
+  if (!plan) return '';
+  var sources = plan.sources || [];
+  var events = plan.datedEvents || [];
+  var withheld = plan.withheld || [];
+  if (!sources.length && !events.length && !withheld.length) return '';
+  var parts = [];
+  parts.push('<details class="debt-payoff-details debt-payoff-nested-details">');
+  parts.push('<summary>Income details</summary>');
+  parts.push('<div class="debt-payoff-details-body">');
+  if (sources.length) {
+    parts.push('<ul>');
+    sources.forEach(function(row) {
+      var amount = row.monthlyEquivalent == null
+        ? '—'
+        : (typeof fmtCurrency === 'function' ? fmtCurrency(row.monthlyEquivalent) : String(row.monthlyEquivalent));
+      parts.push('<li>' + escapeHtml(row.name || 'Income') +
+        (row.cadenceLabel ? ' (' + escapeHtml(row.cadenceLabel) + ')' : '') +
+        ': ' + escapeHtml(amount) +
+        (row.expectedAmount != null && typeof fmtCurrency === 'function'
+          ? ' from ' + fmtCurrency(row.expectedAmount) + ' per occurrence'
+          : '') +
+        '.</li>');
+    });
+    parts.push('</ul>');
+  }
+  if (events.length) {
+    parts.push('<ul>');
+    events.forEach(function(row) {
+      var amount = row.amount == null
+        ? '—'
+        : (typeof fmtCurrency === 'function' ? fmtCurrency(row.amount) : String(row.amount));
+      parts.push('<li>' + escapeHtml(row.name || 'Income') +
+        (row.monthKey ? ' in ' + escapeHtml(row.monthKey) : '') +
+        ': ' + escapeHtml(amount) + '.</li>');
+    });
+    parts.push('</ul>');
+  }
+  if (withheld.length) {
+    parts.push('<p>Not included</p><ul>');
+    withheld.forEach(function(row) {
+      parts.push('<li>' + escapeHtml(row.reason || row.code || 'An income amount was withheld.') + '</li>');
+    });
+    parts.push('</ul>');
+  }
+  parts.push('</div></details>');
+  return parts.join('');
+}
+
+function renderDebtPayoffWhyThisPlanHtml_(rec, supported) {
+  rec = rec || {};
+  supported = supported || {};
+  var usable = supported.usableCashAfterBuffers != null
+    ? supported.usableCashAfterBuffers
+    : (rec.protection && rec.protection.usableCashAfterBuffers);
+  var reserve = supported.requiredReserveAmount != null
+    ? supported.requiredReserveAmount
+    : (rec.protection && rec.protection.requiredReserveAmount);
+  var surplus = supported.recurringSurplusBeforeReserve != null
+    ? supported.recurringSurplusBeforeReserve
+    : (rec.protection && rec.protection.surplusBeforeReserve);
+  var parts = [];
+  parts.push('<details class="debt-payoff-details debt-payoff-why-plan">');
+  parts.push('<summary>Why this plan?</summary>');
+  parts.push('<div class="debt-payoff-details-body">');
+  parts.push('<ul class="debt-payoff-why-plan-facts">');
+  parts.push('<li>Usable cash after buffers: ' +
+    (usable != null && isFinite(Number(usable))
+      ? (typeof fmtCurrency === 'function' ? fmtCurrency(usable) : String(usable))
+      : 'unknown') +
+    '.</li>');
+  var reserveText = 'unknown';
+  if (reserve != null && isFinite(Number(reserve))) {
+    reserveText = (typeof fmtCurrency === 'function' ? fmtCurrency(reserve) : String(reserve));
+    if (supported.reserveProtects === true || rec.code === 'RESERVE_PROTECTS' ||
+        (usable != null && isFinite(Number(usable)) && Number(usable) + 0.005 < Number(reserve))) {
+      reserveText += ' — still uncovered';
+    } else if (supported.futureReserveProtects === true || rec.code === 'FUTURE_RESERVE_BREACH') {
+      reserveText += ' — a later month would fall short';
+    } else if (usable != null && isFinite(Number(usable)) && Number(usable) + 0.005 >= Number(reserve)) {
+      reserveText += ' — currently covered';
+    }
+  }
+  parts.push('<li>Reserve: ' + escapeHtml(reserveText) + '.</li>');
+  if (surplus != null && isFinite(Number(surplus))) {
+    parts.push('<li>Recurring ' +
+      (Number(surplus) < -0.005 ? 'gap' : 'surplus') +
+      ' before reserve: ' +
+      (Number(surplus) < -0.005
+        ? 'see the modeled planning estimate below'
+        : (typeof fmtCurrency === 'function' ? fmtCurrency(surplus) : String(surplus))) +
+      '.</li>');
+  }
+  parts.push('</ul>');
+  if (rec.state === 'RECOMMENDED' && rec.why) {
+    parts.push('<p>' + escapeHtml(rec.why) + '</p>');
+  }
+  parts.push(wrapDebtPayoffDetailsHtml_('Monthly cash picture',
+    renderDebtPayoffBreakEvenHtml_(rec, supported)));
+  parts.push(renderDebtPayoffCashSafetySummaryHtml_(supported, rec));
+  parts.push('</div></details>');
+  return parts.join('');
+}
+
+function wrapDebtPayoffDetailsHtml_(summary, html) {
+  if (!html) return '';
+  return '<details class="debt-payoff-details">' +
+    '<summary>' + escapeHtml(summary) + '</summary>' +
+    '<div class="debt-payoff-details-body">' + html + '</div></details>';
+}
+
+function debtPayoffHouseholdMetaFromRec_(rec, supported) {
+  rec = rec || {};
+  supported = supported || {};
+  var surplus = supported.recurringSurplusBeforeReserve;
+  return {
+    monthlyExtra: rec.monthlyExtra != null ? rec.monthlyExtra : 0,
+    extraIsSafe: rec.state === 'RECOMMENDED',
+    reserveBreached: !!(supported.reserveProtects || supported.futureReserveProtects),
+    modeledDebtNames: [],
+    monthlyDeficit: surplus != null && isFinite(Number(surplus)) && Number(surplus) < -0.005
+      ? Math.abs(Number(surplus))
+      : 0,
+    usableCashAfterBuffers: supported.usableCashAfterBuffers,
+    requiredReserveAmount: supported.requiredReserveAmount
+  };
+}
+
+function renderDebtPayoffHouseholdPlaceholderHtml_(rec, supported) {
+  __debtPayoffHouseholdPlanMeta_ = debtPayoffHouseholdMetaFromRec_(rec, supported);
+  return '<section class="debt-payoff-section debt-payoff-household-plan" id="debt_payoff_household_plan">' +
+    '<details class="debt-payoff-details" id="debt_payoff_household_details">' +
+    '<summary>Household payoff strategy comparison</summary>' +
+    '<div class="debt-payoff-details-body" id="debt_payoff_household_body"></div>' +
+    '</details></section>';
+}
+
+function bindDebtPayoffHouseholdLazyLoad_() {
+  var details = document.getElementById('debt_payoff_household_details');
+  if (!details || !details.addEventListener) return;
+  if (details.getAttribute('data-debt-payoff-household-bound') === '1') return;
+  details.setAttribute('data-debt-payoff-household-bound', '1');
+  details.addEventListener('toggle', function() {
+    if (details.open) loadDebtPayoffHouseholdSection_();
+  });
+}
+
+function loadDebtPayoffHouseholdSection_() {
+  var requestId = __debtPayoffReadRequestId_;
+  if (__debtPayoffHouseholdLoadedRequestId_ === requestId) return;
+  var meta = __debtPayoffHouseholdPlanMeta_ || {};
+  var body = document.getElementById('debt_payoff_household_body');
+  if (body) body.innerHTML = debtPayoffLoadingHtml_('Loading household comparison…');
+  google.script.run
+    .withSuccessHandler(function(plan) {
+      if (requestId !== __debtPayoffReadRequestId_) return;
+      __debtPayoffHouseholdLoadedRequestId_ = requestId;
+      var wrap = document.getElementById('debt_payoff_household_wrap');
+      if (wrap) fillDebtPayoffSection_(wrap, renderDebtPayoffHouseholdPlanHtml_(plan));
+    })
+    .withFailureHandler(function(err) {
+      if (requestId !== __debtPayoffReadRequestId_) return;
+      if (body) {
+        body.innerHTML = '<p>The household comparison could not be loaded.</p>';
+      }
+      setStatus(
+        'debt_payoff_read_status',
+        (err && err.message) || String(err || 'The household comparison could not be loaded.'),
+        true
+      );
+    })
+    .getDebtPayoffHouseholdPlan({
+      monthlyExtra: meta.monthlyExtra,
+      extraIsSafe: meta.extraIsSafe === true,
+      reserveBreached: meta.reserveBreached !== false,
+      monthlyDeficit: meta.monthlyDeficit,
+      usableCashAfterBuffers: meta.usableCashAfterBuffers,
+      requiredReserveAmount: meta.requiredReserveAmount
+    });
+}
+
 function renderDebtPayoffMonthlyRecommendation_(rec, supported) {
   var wrap = document.getElementById('debt_payoff_recommendation');
   if (!wrap) return;
@@ -1292,49 +1722,39 @@ function renderDebtPayoffMonthlyRecommendation_(rec, supported) {
   var zeroExtra = !factsMissing && (rec.monthlyExtra === 0 ||
     (next && !(Number(next.amount) > 0.005)));
   var oneTime = rec.oneTimeAllocation || null;
+  var action = renderDebtPayoffYourPlanAction_(rec, supported, next, factsMissing);
+  var briefWhy = renderDebtPayoffYourPlanBriefWhy_(rec, supported);
   var parts = [];
+  parts.push('<article class="debt-payoff-your-plan" aria-label="Your plan">');
+  parts.push('<p class="debt-payoff-recommendation-lead"><strong>' +
+    escapeHtml(action) + '</strong></p>');
   parts.push('<p class="debt-payoff-recommendation-amount"><strong>' + amountLabel + '</strong></p>');
-  if (next && next.actionKey) {
-    var lead = renderDebtPayoffNextDollarLead_(rec, next);
-    if (lead && lead !== 'No recurring extra this month.' && lead !== amountLabel) {
-      parts.push('<p class="debt-payoff-recommendation-lead"><strong>' +
-        escapeHtml(lead) +
-        '</strong></p>');
-    }
-    if (zeroExtra) {
-      parts.push(renderDebtPayoffBreakEvenHtml_(rec, supported));
-      parts.push(renderDebtPayoffCashSafetySummaryHtml_(supported, rec));
-    } else {
-      if (next.why) parts.push('<p>' + escapeHtml(next.why) + '</p>');
-      parts.push(renderDebtPayoffCashSafetySummaryHtml_(supported, rec));
-      if (next.liquidity) {
-        parts.push('<p><strong>Liquidity:</strong> ' + escapeHtml(next.liquidity) + '</p>');
-      }
-      if (next.outcome) {
-        parts.push('<p><strong>Estimated outcome:</strong> ' + escapeHtml(next.outcome) +
-          (next.horizonLabel ? ' Horizon: ' + escapeHtml(next.horizonLabel) + '.' : '') +
-          '</p>');
-      }
-    }
-    if (factsMissing) parts.push(renderDebtPayoffMissingFactsHtml_(supported, rec));
-  } else if (rec.state === 'RECOMMENDED') {
-    parts.push('<p class="debt-payoff-recommendation-lead"><strong>Pay an extra ' +
-      fmtCurrency(rec.monthlyExtra) + ' this month using ' +
-      escapeHtml(rec.strategyTitle || 'Avalanche (highest APR first)') +
-      '.</strong></p>');
-    if (rec.why) parts.push('<p>' + escapeHtml(rec.why) + '</p>');
-    parts.push(renderDebtPayoffCashSafetySummaryHtml_(supported, rec));
-  } else if (!factsMissing && rec.monthlyExtra === 0) {
-    parts.push(renderDebtPayoffBreakEvenHtml_(rec, supported));
-    parts.push(renderDebtPayoffCashSafetySummaryHtml_(supported, rec));
-  } else {
-    parts.push('<p class="debt-payoff-recommendation-lead"><strong>A monthly extra cannot be recommended.</strong></p>');
-    parts.push('<p>' + escapeHtml(rec.reason ||
-      'Required facts are missing or ambiguous. Missing values were not replaced with $0.') + '</p>');
-    parts.push(renderDebtPayoffBreakEvenHtml_(rec, supported));
-    parts.push(renderDebtPayoffMissingFactsHtml_(supported, rec));
+  parts.push(renderDebtPayoffAccountAsOfHtml_(rec, supported));
+  if (briefWhy) {
+    parts.push('<p class="debt-payoff-plan-why">' + escapeHtml(briefWhy) + '</p>');
   }
-  parts.push(renderDebtPayoffOneTimeAllocationHtml_(oneTime));
+  parts.push(renderDebtPayoffExpectedIncomeNoteHtml_(rec, supported));
+  if (factsMissing) parts.push(renderDebtPayoffMissingFactsHtml_(supported, rec));
+  parts.push(renderDebtPayoffWhyThisPlanHtml_(rec, supported));
+  parts.push(renderDebtPayoffIncomeDetailsHtml_(rec, supported));
+  parts.push('</article>');
+  if (!zeroExtra && next && rec.state === 'RECOMMENDED') {
+    if (next.liquidity) {
+      parts.push('<p><strong>Liquidity:</strong> ' + escapeHtml(next.liquidity) + '</p>');
+    }
+    if (next.outcome) {
+      parts.push('<p><strong>Estimated outcome:</strong> ' + escapeHtml(next.outcome) +
+        (next.horizonLabel ? ' Horizon: ' + escapeHtml(next.horizonLabel) + '.' : '') +
+        '</p>');
+    }
+  }
+  parts.push(wrapDebtPayoffDetailsHtml_('Keep cash, lump-sum, and recurring extra',
+    renderDebtPayoffKeepLumpRecurringHtml_(
+      rec.keepLumpRecurringComparison ||
+      (supported && supported.keepLumpRecurringComparison) ||
+      null)));
+  parts.push(wrapDebtPayoffDetailsHtml_('One-time extra from cash above reserve',
+    renderDebtPayoffOneTimeAllocationHtml_(oneTime)));
   if (!zeroExtra) parts.push(renderDebtPayoffNextDollarDetailsHtml_(next));
   if (rec.state === 'RECOMMENDED' && rec.comparison && rec.comparison.strategies) {
     rec.comparison.recommendedStrategyKey = rec.strategyKey;
@@ -1364,7 +1784,9 @@ function renderDebtPayoffMonthlyRecommendation_(rec, supported) {
     parts.push('</div></details>');
   }
   wrap.innerHTML = parts.join('');
-  var householdHtml = renderDebtPayoffHouseholdPlanHtml_(rec && rec.householdPlan);
+  var householdHtml = rec.householdPlan
+    ? renderDebtPayoffHouseholdPlanHtml_(rec.householdPlan)
+    : renderDebtPayoffHouseholdPlaceholderHtml_(rec, supported);
   var calcHtml = renderDebtPayoffCalculationDetailsHtml_(supported, rec);
   var householdEl = document.getElementById('debt_payoff_household_wrap');
   var calcEl = document.getElementById('debt_payoff_calc_wrap');
@@ -1372,6 +1794,7 @@ function renderDebtPayoffMonthlyRecommendation_(rec, supported) {
   else if (householdHtml) wrap.innerHTML += householdHtml;
   if (calcEl) fillDebtPayoffSection_(calcEl, calcHtml);
   else if (calcHtml) wrap.innerHTML += calcHtml;
+  if (!rec.householdPlan) bindDebtPayoffHouseholdLazyLoad_();
 }
 
 function renderDebtPayoffHouseholdPlanHtml_(plan) {
@@ -1387,7 +1810,9 @@ function renderDebtPayoffHouseholdPlanHtml_(plan) {
   };
   var parts = [];
   parts.push('<section class="debt-payoff-section debt-payoff-household-plan" id="debt_payoff_household_plan">');
-  parts.push('<h3 class="debt-payoff-section-title">Household payoff strategy comparison</h3>');
+  parts.push('<details class="debt-payoff-details">');
+  parts.push('<summary>Household payoff strategy comparison</summary>');
+  parts.push('<div class="debt-payoff-details-body">');
   parts.push('<p>This plan covers saved active debts and compares keeping freed payments as cash with rolling them to the next debt. It does not change This Week or Rolling Debt Payoff.</p>');
   parts.push(renderDebtPayoffHouseholdAssumptionsHtml_(plan));
   if (plan.blockers && plan.blockers.length) {
@@ -1405,7 +1830,7 @@ function renderDebtPayoffHouseholdPlanHtml_(plan) {
   }
   parts.push(renderDebtPayoffHouseholdComparisonHtml_(plan));
   parts.push(renderDebtPayoffHouseholdCustomOrderHtml_(plan));
-  parts.push('</section>');
+  parts.push('</div></details></section>');
   return parts.join('');
 }
 

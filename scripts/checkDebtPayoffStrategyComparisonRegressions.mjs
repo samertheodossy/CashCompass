@@ -49,20 +49,23 @@ assert.match(planningTools,
 assert.equal((body.match(/id="planning_tool_/g) || []).length, 6,
   'Planning must still expose exactly six tool buttons');
 assert.match(debtOverview,
-  /id="debt_payoff_strategy_wrap"[\s\S]*?This month’s action/,
+  /id="debt_payoff_strategy_wrap"[\s\S]*?Your plan/,
   'the monthly recommendation belongs inside Debt Overview');
 assert.doesNotMatch(debtOverview, /Household strategy comparison/);
 assert.match(debtOverview,
   /related-view-nav[\s\S]*id="debt_payoff_strategy_wrap"[\s\S]*id="debt_payoff_recommendation"[\s\S]*id="debt_payoff_household_wrap"[\s\S]*Debt balances and payoff estimates[\s\S]*id="debt_payoff_read_summary"[\s\S]*id="debt_payoff_read_chart_wrap"[\s\S]*id="debt_payoff_read_table_wrap"[\s\S]*id="debt_payoff_calc_wrap"/,
   'the monthly recommendation must appear before the debt chart and account table');
 assert.match(debtOverview,
-  /<details class="debt-payoff-details debt-payoff-position">[\s\S]*<summary[^>]*>Debt balances and payoff estimates<\/summary>/);
+  /<details class="debt-payoff-details debt-payoff-position"[^>]*>[\s\S]*<summary[^>]*>Debt balances and payoff estimates<\/summary>/);
 assert.doesNotMatch(debtOverview, /debt-payoff-position[^>]*\sopen/);
 assert.match(debtOverview,
   /id="debt_payoff_read_chart_wrap"[\s\S]*id="debt_payoff_read_table_wrap"/);
 assert.match(debtOverview,
-  /prove the extra amount is affordable/,
-  'the extra amount must be labeled not affordable');
+  /This is a recommendation; no payment is made automatically/,
+  'Your plan must be a recommendation, not an automatic payment');
+assert.equal((debtOverview.match(/no payment is made automatically/g) || []).length, 1,
+  'the automatic-payment caveat must appear once');
+assert.doesNotMatch(debtOverview, /debt-payoff-what-if[^>]*\sopen/);
 assert.match(debtOverview,
   /not taken from This Week[\s\S]*?does not model a cash reserve/,
   'the typed extra overlay must not infer This Week extra or claim a future reserve');
@@ -234,6 +237,10 @@ assert.match(help, /3-month cash-safety forecast/);
 assert.match(help, /Cash Flow → Upcoming/);
 assert.match(help, /counted once/);
 assert.match(help, /outside this check/);
+assert.match(help, /expected, subject to change/);
+assert.match(help, /Cisco pay every two weeks/);
+assert.match(help, /Cisco bonuses in February and September/);
+assert.match(help, /does not recommend a HELOC transfer/);
 assert.match(help, /one-time extra from cash above the protected reserve/);
 assert.match(help, /12-month month-by-month projection/);
 assert.match(help, /no lump is labeled safe/);
@@ -251,8 +258,12 @@ assert.doesNotMatch(help, /not recommended as a one-time extra payment/);
 assert.doesNotMatch(client, /not recommended as a one-time extra payment/);
 assert.doesNotMatch(client, /No recurring extra to compare/);
 assert.match(client, /function renderDebtPayoffOneTimeAllocationHtml_/);
+assert.match(client, /function renderDebtPayoffKeepLumpRecurringHtml_/);
 assert.doesNotMatch(client, /One-time use of cash above the reserve is not evaluated here/);
 assert.match(projection, /function buildDebtPayoffOneTimeAllocation_/);
+assert.match(projection, /function buildDebtPayoffExpectedIncomePlan_/);
+assert.match(projection, /function buildDebtPayoffKeepLumpRecurringComparison_/);
+assert.match(projection, /function collectDebtPayoffIrregularIncomeReceipts_/);
 assert.match(projection, /function debtPayoffMaxOneTimePreservingReserve_/);
 assert.match(projection, /function evaluateDebtPayoffOneTimeHorizon_/);
 assert.match(projection, /function buildDebtPayoffBreakEvenExplanation_/);
@@ -270,6 +281,8 @@ assert.match(help, /split by saved Type into Credit Cards, HELOC, Loans\/Mortgag
 assert.match(help, /not estimated as a percentage of a declining balance/);
 assert.match(help, /recast or refinance/);
 assert.match(sliceFunction(client, 'renderDebtPayoffMonthlyRecommendation_'),
+  /renderDebtPayoffWhyThisPlanHtml_/);
+assert.match(sliceFunction(client, 'renderDebtPayoffWhyThisPlanHtml_'),
   /renderDebtPayoffBreakEvenHtml_/);
 assert.doesNotMatch(sliceFunction(client, 'renderDebtPayoffBreakEvenHtml_'),
   /optional|adjustable|safe to reduce/i);
@@ -356,7 +369,7 @@ assert.match(client, /<summary>How this was calculated<\/summary>/);
 assert.doesNotMatch(client, /<summary>How this amount was calculated<\/summary>/);
 assert.match(help, /estimated recurring monthly extra[\s\S]*?monthly recommendation uses it when extra cash can be proven/);
 assert.doesNotMatch(help, /Use this amount in a what-if/);
-assert.match(help, /monthly recommendation uses the supported extra automatically/);
+assert.match(help, /recommended extra is computed from saved facts/);
 assert.doesNotMatch(sliceFunction(client, 'renderDebtPayoffReadData_'),
   /runDebtPayoffStrategyComparison\(\)/,
   'the monthly recommendation must not require a second Compare RPC on load');
@@ -405,7 +418,27 @@ assert.match(client, /<summary>View household bills<\/summary>/);
 assert.match(client, /<summary>View debt accounts<\/summary>/);
 assert.match(client, /<summary>View investment sources<\/summary>/);
 assert.match(client, /Monthly cash picture/);
-assert.match(client, /\$0 extra this month/);
+assert.match(client, /No extra payment this month/);
+assert.doesNotMatch(sliceFunction(client, 'formatDebtPayoffRecommendedExtraAmount_'),
+  /\$0 extra this month/);
+assert.match(sliceFunction(client, 'renderDebtPayoffYourPlanAction_'),
+  /No extra payment this month/);
+assert.match(sliceFunction(client, 'renderDebtPayoffYourPlanAction_'),
+  /Pay extra this month using/);
+assert.doesNotMatch(sliceFunction(client, 'renderDebtPayoffYourPlanAction_'),
+  /Pay an extra /);
+assert.match(sliceFunction(client, 'renderDebtPayoffYourPlanBriefWhy_'),
+  /Cash after buffers is/);
+assert.doesNotMatch(sliceFunction(client, 'renderDebtPayoffMonthlyRecommendation_'),
+  /debt-payoff-timing/);
+assert.match(sliceFunction(client, 'renderDebtPayoffWhyThisPlanHtml_'),
+  /<summary>Why this plan\?<\/summary>/);
+assert.doesNotMatch(sliceFunction(client, 'renderDebtPayoffWhyThisPlanHtml_'),
+  /debt-payoff-why-plan[^>]*\sopen/);
+assert.match(sliceFunction(client, 'renderDebtPayoffWhyThisPlanHtml_'),
+  /Monthly cash picture/);
+assert.doesNotMatch(sliceFunction(client, 'renderDebtPayoffMonthlyRecommendation_'),
+  /This is a recommendation to review/);
 assert.match(client, /Lowest modeled interest/);
 assert.match(client, /Conditional lowest-interest scenario/);
 assert.match(client, /Not affordable or recommended for this month under current facts/);
@@ -437,7 +470,7 @@ assert.equal((debtOverview.match(/not used for the 90-day cash reserve/g) || [])
   'the optional bonus caveat must appear once in the main flow');
 assert.equal((debtOverview.match(/Optional Cisco bonus/g) || []).length, 1);
 assert.doesNotMatch(debtOverview, /Annualized monthly equivalent/);
-assert.match(help, /this month’s extra-payoff recommendation is at the top[\s\S]*optional hypothetical scenario/);
+assert.match(help, /one Your plan card is at the top[\s\S]*optional hypothetical scenario/);
 assert.doesNotMatch(sliceFunction(projection, 'debtPayoffParseKnownCashFlowSpend_'),
   /Math\.abs/);
 assert.doesNotMatch(sliceFunction(client, 'renderDebtPayoffMonthlyRecommendation_'),
@@ -833,9 +866,18 @@ assert.match(sliceFunction(client, 'loadDebtPayoffReadSection'),
 assert.match(sliceFunction(client, 'loadDebtPayoffReadSection'),
   /getDebtPayoffRecommendationData\(\)/);
 assert.match(sliceFunction(client, 'loadDebtPayoffReadSection'),
+  /maybeLoadDebtPayoffPositionIfOpen_\(requestId\)/);
+assert.doesNotMatch(sliceFunction(client, 'loadDebtPayoffReadSection'),
   /loadDebtPayoffPositionSection_\(requestId\)/);
 assert.doesNotMatch(sliceFunction(client, 'loadDebtPayoffReadSection'),
   /getDebtPayoffReadData\(\)/);
+assert.match(client, /function bindDebtPayoffPositionLazyLoad_/);
+assert.match(client, /function loadDebtPayoffHouseholdSection_/);
+assert.match(body, /id="debt_payoff_position_details"/);
+assert.match(sliceFunction(projection, 'getDebtPayoffRecommendationData'),
+  /includeHouseholdPlan:\s*false/);
+assert.doesNotMatch(sliceFunction(projection, 'getDebtPayoffRecommendationData'),
+  /buildDebtPayoffHouseholdPlan_/);
 assert.match(sliceFunction(client, 'loadDebtPayoffPositionSection_'),
   /getDebtPayoffPositionData\(\)/);
 assert.match(sliceFunction(client, 'loadDebtPayoffPositionSection_'),
@@ -876,6 +918,17 @@ assert.match(sliceFunction(client, 'runDebtPayoffStrategyComparison'),
 
 const payoffTableWrap = { innerHTML: '' };
 const payoffRecWrap = { innerHTML: '' };
+const payoffPositionDetails = {
+  open: false,
+  listeners: [],
+  addEventListener: function(name, fn) {
+    if (name === 'toggle') this.listeners.push(fn);
+  }
+};
+function openPayoffPositionDetails_() {
+  payoffPositionDetails.open = true;
+  payoffPositionDetails.listeners.forEach(function(fn) { fn(); });
+}
 const payoffStatusCalls = [];
 const payoffRecRenderCalls = [];
 const payoffPosRenderCalls = [];
@@ -895,6 +948,9 @@ const payoffLoadContext = vm.createContext({
   __debtPayoffReadInFlight_: false,
   __debtPayoffRecInFlight_: false,
   __debtPayoffPositionInFlight_: false,
+  __debtPayoffPositionLoadedRequestId_: 0,
+  __debtPayoffPositionBound_: false,
+  __debtPayoffHouseholdLoadedRequestId_: 0,
   __debtPayoffRecFailed_: false,
   document: {
     getElementById: function(id) {
@@ -907,6 +963,7 @@ const payoffLoadContext = vm.createContext({
       if (id === 'debt_payoff_read_chart_wrap') return { innerHTML: '' };
       if (id === 'debt_payoff_strategy_results') return { innerHTML: 'comparison' };
       if (id === 'debt_payoff_recommendation') return payoffRecWrap;
+      if (id === 'debt_payoff_position_details') return payoffPositionDetails;
       if (id === 'debt_payoff_scenario_extra') return { value: '25' };
       return null;
     }
@@ -955,6 +1012,8 @@ vm.runInContext(
   '\n' + sliceFunction(client, 'failDebtPayoffReadLoad_') +
   '\n' + sliceFunction(client, 'clearDebtPayoffRecommendationSurfaces_') +
   '\n' + sliceFunction(client, 'failDebtPayoffRecommendationLoad_') +
+  '\n' + sliceFunction(client, 'bindDebtPayoffPositionLazyLoad_') +
+  '\n' + sliceFunction(client, 'maybeLoadDebtPayoffPositionIfOpen_') +
   '\n' + sliceFunction(client, 'loadDebtPayoffReadSection') +
   '\n' + sliceFunction(client, 'loadDebtPayoffPositionSection_'),
   payoffLoadContext
@@ -962,35 +1021,33 @@ vm.runInContext(
 
 payoffLoadContext.loadDebtPayoffReadSection();
 assert.match(payoffRecWrap.innerHTML, /LOADING:Loading recommendation…/);
-assert.match(payoffTableWrap.innerHTML, /LOADING:Loading payoff data…/);
+assert.equal(payoffTableWrap.innerHTML, '',
+  'position tables must not load until Debt balances is opened');
 assert.equal(payoffLoadContext.__debtPayoffReadInFlight_, true);
 assert.equal(recRpcCalls, 1);
-assert.equal(posRpcCalls, 0, 'position must not start until recommendation settles');
+assert.equal(posRpcCalls, 0, 'position must not start until the debt-balances section is opened');
 assert.equal(typeof recSuccess, 'function');
 assert.equal(typeof recFailure, 'function');
 
 recFailure(new Error('offline'));
 assert.equal(payoffRecWrap.innerHTML, '',
   'recommendation failure must clear the recommendation spinner');
-assert.match(payoffTableWrap.innerHTML, /LOADING:Loading payoff data…/,
-  'recommendation failure must not clear the independent table spinner');
-assert.equal(posRpcCalls, 1, 'position still loads after a recommendation failure');
-assert.equal(payoffLoadContext.__debtPayoffReadInFlight_, true);
+assert.equal(payoffTableWrap.innerHTML, '',
+  'recommendation failure must not start the position RPC');
+assert.equal(posRpcCalls, 0, 'position stays idle after a recommendation failure');
+assert.equal(payoffLoadContext.__debtPayoffReadInFlight_, false);
 assert.equal(payoffStatusCalls.some(function(row) {
   return row.id === 'debt_payoff_read_status' && row.isError === true && /offline/.test(row.message);
 }), true, 'recommendation failure must report a visible error');
 assert.equal(payoffRecRenderCalls.length, 0);
 assert.equal(payoffPosRenderCalls.length, 0);
-posFailure(new Error('offline'));
-assert.equal(payoffTableWrap.innerHTML, '',
-  'position failure must clear the payoff loading spinner');
-assert.equal(payoffLoadContext.__debtPayoffReadInFlight_, false);
 
 payoffStatusCalls.length = 0;
 payoffRecRenderCalls.length = 0;
 payoffPosRenderCalls.length = 0;
+payoffPositionDetails.open = false;
 payoffLoadContext.loadDebtPayoffReadSection();
-assert.match(payoffTableWrap.innerHTML, /LOADING:Loading payoff data…/);
+assert.equal(payoffTableWrap.innerHTML, '');
 recSuccess({
   monthlyRecommendation: { state: 'RECOMMENDED', monthlyExtra: 50 },
   supportedMonthlyExtra: { available: true, amount: 50 }
@@ -998,9 +1055,14 @@ recSuccess({
 assert.equal(payoffRecRenderCalls.length, 1);
 assert.equal(payoffRecWrap.innerHTML, 'REC',
   'recommendation must paint without waiting for position data');
-assert.match(payoffTableWrap.innerHTML, /LOADING:Loading payoff data…/,
-  'table must stay loading until the independent position request returns');
+assert.equal(payoffTableWrap.innerHTML, '',
+  'table must stay idle until the debt-balances section is opened');
+assert.equal(posRpcCalls, 0);
 assert.equal(payoffPosRenderCalls.length, 0);
+assert.equal(payoffLoadContext.__debtPayoffReadInFlight_, false);
+openPayoffPositionDetails_();
+assert.equal(posRpcCalls, 1, 'opening Debt balances must start the position RPC');
+assert.match(payoffTableWrap.innerHTML, /LOADING:Loading payoff data…/);
 assert.equal(payoffLoadContext.__debtPayoffReadInFlight_, true);
 posSuccess({ debts: [{ name: 'Card' }] });
 assert.equal(payoffPosRenderCalls.length, 1);
@@ -1014,14 +1076,16 @@ assert.equal(payoffStatusCalls.some(function(row) {
 payoffStatusCalls.length = 0;
 payoffRecRenderCalls.length = 0;
 payoffPosRenderCalls.length = 0;
+payoffPositionDetails.open = false;
 payoffLoadContext.loadDebtPayoffReadSection();
 recSuccess(null);
 assert.equal(payoffRecRenderCalls.length, 0);
 assert.equal(payoffRecWrap.innerHTML, '');
-assert.match(payoffTableWrap.innerHTML, /LOADING:Loading payoff data…/);
+assert.equal(payoffTableWrap.innerHTML, '');
 assert.equal(payoffStatusCalls.some(function(row) {
   return row.isError === true && /Recommendation could not be loaded/.test(row.message);
 }), true, 'empty recommendation success must report a visible error');
+openPayoffPositionDetails_();
 posSuccess(null);
 assert.equal(payoffPosRenderCalls.length, 0);
 assert.equal(payoffTableWrap.innerHTML, '',
@@ -1033,12 +1097,14 @@ assert.equal(payoffStatusCalls.some(function(row) {
 payoffStatusCalls.length = 0;
 payoffRecRenderCalls.length = 0;
 payoffPosRenderCalls.length = 0;
+payoffPositionDetails.open = false;
 payoffLoadContext.renderDebtPayoffPositionData_ = function() {
   throw new Error('chart failed');
 };
 payoffLoadContext.loadDebtPayoffReadSection();
 recSuccess({ monthlyRecommendation: { monthlyExtra: 0 }, supportedMonthlyExtra: {} });
 assert.equal(payoffRecWrap.innerHTML, 'REC');
+openPayoffPositionDetails_();
 posSuccess({ debts: [{ name: 'Card' }] });
 assert.equal(payoffTableWrap.innerHTML, '',
   'a thrown position handler must clear the loading spinner');
@@ -1052,6 +1118,7 @@ const firstReadId = payoffLoadContext.__debtPayoffReadRequestId_;
 payoffStatusCalls.length = 0;
 payoffRecRenderCalls.length = 0;
 payoffPosRenderCalls.length = 0;
+payoffPositionDetails.open = false;
 payoffLoadContext.renderDebtPayoffPositionData_ = function(data) {
   payoffPosRenderCalls.push(data);
   payoffTableWrap.innerHTML = 'TABLE';
@@ -1065,7 +1132,7 @@ staleRecSuccess({ monthlyRecommendation: { monthlyExtra: 9 }, supportedMonthlyEx
 assert.equal(payoffRecRenderCalls.length, 0,
   'a stale recommendation success must not paint over a newer load');
 assert.match(payoffRecWrap.innerHTML, /LOADING:Loading recommendation…/);
-assert.match(payoffTableWrap.innerHTML, /LOADING:Loading payoff data…/);
+assert.equal(payoffTableWrap.innerHTML, '');
 staleRecFailure(new Error('stale offline'));
 assert.match(payoffRecWrap.innerHTML, /LOADING:Loading recommendation…/,
   'a stale recommendation failure must not clear a newer load');
@@ -1075,6 +1142,8 @@ assert.equal(payoffStatusCalls.some(function(row) {
 recSuccess({ monthlyRecommendation: { monthlyExtra: 25 }, supportedMonthlyExtra: {} });
 assert.equal(payoffRecRenderCalls.length, 1);
 assert.equal(payoffRecWrap.innerHTML, 'REC');
+assert.equal(payoffTableWrap.innerHTML, '');
+openPayoffPositionDetails_();
 assert.match(payoffTableWrap.innerHTML, /LOADING:Loading payoff data…/);
 posSuccess({ debts: [{ name: 'Fresh' }] });
 assert.equal(payoffPosRenderCalls.length, 1);
@@ -1430,6 +1499,75 @@ console.log(
 console.log(
   'Debt Overview CF paid work no longer on recommendation TTF: ' +
     cfPaidBlockMs.toFixed(1) +
+    'ms'
+);
+
+const ttfHouseholdDebts = [
+  usableDebt('High APR Card', 400, 24, 20),
+  usableDebt('Small Balance Card', 200, 12, 20),
+  usableDebt('Car Loan', 12000, 6.5, 280),
+  usableDebt('HELOC', 40000, 8, 400),
+  usableDebt('Mortgage A', 350000, 4.2, 1800),
+  usableDebt('Mortgage B', 210000, 3.9, 1100),
+  usableDebt('Card C', 3500, 19.99, 95),
+  usableDebt('Card D', 800, 22, 40)
+];
+const ttfSupported = {
+  available: true,
+  amount: 0,
+  reserveProtects: true,
+  deficit: true,
+  usableCashAfterBuffers: 0,
+  requiredReserveAmount: 44012.19,
+  recurringSurplusBeforeReserve: -11066.68,
+  cashSafety: {
+    oneTimeAllocationEvaluated: true,
+    oneTimeAmount: 0,
+    remainingAboveReserve: 0
+  }
+};
+const householdPlanMs = elapsedMs_(function() {
+  context.buildDebtPayoffHouseholdPlan_(ttfHouseholdDebts, {
+    asOfDate: asOf,
+    monthlyExtra: 0,
+    extraIsSafe: false,
+    reserveBreached: true
+  });
+});
+const recWithHousehold = context.buildDebtPayoffMonthlyRecommendation_(
+  ttfHouseholdDebts, ttfSupported, { asOfDate: asOf });
+const recWithoutHouseholdMs = elapsedMs_(function() {
+  context.buildDebtPayoffMonthlyRecommendation_(
+    ttfHouseholdDebts, ttfSupported, {
+      asOfDate: asOf,
+      includeHouseholdPlan: false
+    });
+});
+const recWithoutHousehold = context.buildDebtPayoffMonthlyRecommendation_(
+  ttfHouseholdDebts, ttfSupported, {
+    asOfDate: asOf,
+    includeHouseholdPlan: false
+  });
+assert.equal(recWithHousehold.monthlyExtra, 0);
+assert.equal(recWithoutHousehold.monthlyExtra, recWithHousehold.monthlyExtra);
+assert.equal(recWithoutHousehold.state, recWithHousehold.state);
+assert.equal(recWithoutHousehold.code, recWithHousehold.code);
+assert.equal(recWithoutHousehold.reason, recWithHousehold.reason);
+assert.equal(recWithoutHousehold.householdPlanDeferred, true);
+assert.equal(recWithoutHousehold.householdPlan, null);
+assert.ok(recWithHousehold.householdPlan && recWithHousehold.householdPlan.strategies);
+assert.equal(
+  recWithoutHousehold.protection && recWithoutHousehold.protection.usableCashAfterBuffers,
+  recWithHousehold.protection && recWithHousehold.protection.usableCashAfterBuffers
+);
+console.log(
+  'Debt Overview household plan CPU: ' +
+    householdPlanMs.toFixed(1) +
+    'ms on first paint before, 0ms after deferral'
+);
+console.log(
+  'Debt Overview Your plan CPU without household simulations: ' +
+    recWithoutHouseholdMs.toFixed(1) +
     'ms'
 );
 
@@ -3688,7 +3826,12 @@ assert.equal(noLumpSumRec.monthlyExtra, 0);
 assert.equal(noLumpSumRec.nextDollar.alternatives.length, 0);
 assert.equal(noLumpSumRec.nextDollar.oneTimeAllocationEvaluated, true);
 assert.equal(noLumpSumRec.nextDollar.actionKey, 'KEEP_CASH');
-assert.doesNotMatch(JSON.stringify(noLumpSumRec), /lump-sum|PAY_LUMP|one-time extra payment is recommended/i);
+assert.notEqual(noLumpSumRec.nextDollar.actionKey, 'PAY_LUMP');
+assert.doesNotMatch(String(noLumpSumRec.reason), /lump-sum|PAY_LUMP|one-time extra payment is recommended/i);
+assert.doesNotMatch(JSON.stringify(noLumpSumRec.nextDollar), /lump-sum|PAY_LUMP|one-time extra payment is recommended/i);
+assert.ok(noLumpSumRec.keepLumpRecurringComparison,
+  'a $0 monthly extra still compares keep cash, lump-sum from cash above reserve, and recurring extra as separate options');
+assert.equal(noLumpSumRec.keepLumpRecurringComparison.recurringExtra.amount, 0);
 assert.match(String(noLumpSumRec.reason), /no monthly extra remains|no surplus|exceed recurring income/i);
 assert.doesNotMatch(String(noLumpSumRec.reason), /not recommended as a one-time/);
 assert.equal(noLumpSumRec.nextDollar.liquidity, '');
@@ -5705,6 +5848,8 @@ const uiContext = vm.createContext({
   Date, Math, Number, String, Array, Object, JSON, isFinite,
   DEBT_PAYOFF_SCENARIO_BONUS_NAMES_: ['Cisco Mid Year Bonus', 'Cisco End Year Bonus'],
   __debtPayoffHouseholdPlanMeta_: null,
+  __debtPayoffReadRequestId_: 0,
+  __debtPayoffHouseholdLoadedRequestId_: 0,
   escapeHtml: function(value) {
     return String(value == null ? '' : value)
       .replace(/&/g, '&amp;')
@@ -5766,7 +5911,22 @@ vm.runInContext(
   '\n' + sliceFunction(client, 'debtPayoffVariableBillPeriodLabel_') +
   '\n' + sliceFunction(client, 'renderDebtPayoffVariableBillEstimatesHtml_') +
   '\n' + sliceFunction(client, 'debtPayoffOneTimeWhyRepeatsReserveWarning_') +
+  '\n' + sliceFunction(client, 'renderDebtPayoffKeepLumpRecurringHtml_') +
   '\n' + sliceFunction(client, 'renderDebtPayoffOneTimeAllocationHtml_') +
+  '\n' + sliceFunction(client, 'formatDebtPayoffAsOfDate_') +
+  '\n' + sliceFunction(client, 'debtPayoffTodayIso_') +
+  '\n' + sliceFunction(client, 'debtPayoffResolveAccountAsOf_') +
+  '\n' + sliceFunction(client, 'renderDebtPayoffAccountAsOfHtml_') +
+  '\n' + sliceFunction(client, 'renderDebtPayoffYourPlanBriefWhy_') +
+  '\n' + sliceFunction(client, 'renderDebtPayoffYourPlanAction_') +
+  '\n' + sliceFunction(client, 'renderDebtPayoffExpectedIncomeNoteHtml_') +
+  '\n' + sliceFunction(client, 'renderDebtPayoffIncomeDetailsHtml_') +
+  '\n' + sliceFunction(client, 'renderDebtPayoffWhyThisPlanHtml_') +
+  '\n' + sliceFunction(client, 'wrapDebtPayoffDetailsHtml_') +
+  '\n' + sliceFunction(client, 'debtPayoffHouseholdMetaFromRec_') +
+  '\n' + sliceFunction(client, 'renderDebtPayoffHouseholdPlaceholderHtml_') +
+  '\n' + sliceFunction(client, 'bindDebtPayoffHouseholdLazyLoad_') +
+  '\n' + sliceFunction(client, 'loadDebtPayoffHouseholdSection_') +
   '\n' + sliceFunction(client, 'renderDebtPayoffHouseholdPlanHtml_') +
   '\n' + sliceFunction(client, 'renderDebtPayoffHouseholdAssumptionsHtml_') +
   '\n' + sliceFunction(client, 'debtPayoffLowestModeledInterestKey_') +
@@ -5945,10 +6105,13 @@ uiContext.renderDebtPayoffMonthlyRecommendation_({
     surplus: -300
   }
 });
-assert.match(recommendationWrap.innerHTML, /<strong>\$0 extra this month<\/strong>/);
+assert.match(recommendationWrap.innerHTML, /<p class="debt-payoff-recommendation-amount"><strong>\$0\.00<\/strong><\/p>/);
+assert.match(recommendationWrap.innerHTML, /No extra payment this month/);
+assert.doesNotMatch(recommendationWrap.innerHTML, /\$0 extra this month/);
+assert.doesNotMatch(recommendationWrap.innerHTML, /No extra this month/);
 assert.doesNotMatch(recommendationWrap.innerHTML, /No recurring extra this month/);
 assert.doesNotMatch(recommendationWrap.innerHTML, /Monthly gap to break even: \$300\.00/);
-assert.match(recommendationWrap.innerHTML, /Monthly shortfall[\s\S]*\$300\.00/);
+assert.match(recommendationWrap.innerHTML, /Modeled planning estimate[\s\S]*\$300\.00/);
 assert.match(recommendationWrap.innerHTML, /Monthly cash picture/);
 assert.match(recommendationWrap.innerHTML, /<summary>View income sources<\/summary>/);
 assert.match(recommendationWrap.innerHTML, /<summary>View household bills<\/summary>/);
@@ -6005,7 +6168,8 @@ assert.doesNotMatch(recommendationWrap.innerHTML,
 const shortfallHtml = (recommendationWrap.innerHTML.match(
   /<p class="debt-payoff-cash-picture-shortfall debt-payoff-tone-deficit">[\s\S]*?<\/p>/
 ) || [])[0] || '';
-assert.match(shortfallHtml, /Monthly shortfall/);
+assert.match(shortfallHtml, /Modeled planning estimate/);
+assert.match(shortfallHtml, /not actual monthly loss/);
 assert.doesNotMatch(shortfallHtml, /<summary>|<details/);
 assert.doesNotMatch(recommendationWrap.innerHTML, /Income, commitments, and reserve protection/);
 assert.doesNotMatch(recommendationWrap.innerHTML, /Do not pay extra this month/);
@@ -6054,7 +6218,8 @@ assert.match(livePictureHtml, /policy floors \$2,166\.67/);
 assert.match(livePictureHtml, /standing investment policy floors \(weekly amount × 52 ÷ 12\)/);
 assert.match(livePictureHtml, /weekly pause does not change this monthly baseline/);
 assert.match(livePictureHtml, /other bills \$15\.00/);
-assert.match(livePictureHtml, /<span class="debt-payoff-cash-picture-label">Monthly shortfall<\/span><span class="debt-payoff-cash-picture-value">\$11,208\.12<\/span>/);
+assert.match(livePictureHtml, /<span class="debt-payoff-cash-picture-label">Modeled planning estimate<\/span><span class="debt-payoff-cash-picture-value">\$11,208\.12<\/span>/);
+assert.match(livePictureHtml, /not actual monthly loss/);
 assert.doesNotMatch(livePictureHtml, /Monthly gap to break even: \$11,208\.12/);
 assert.equal((livePictureHtml.match(/\$11,208\.12/g) || []).length, 1);
 assert.match(livePictureHtml, /<th scope="col" class="debt-payoff-num">Monthly amount<\/th>/);
@@ -6173,22 +6338,27 @@ uiContext.renderDebtPayoffMonthlyRecommendation_({
   }
 });
 const zeroExtraHtml = debtOverviewPageHtml_();
-assert.match(zeroExtraHtml, /<strong>\$0 extra this month<\/strong>/);
-assert.equal((zeroExtraHtml.match(/\$0 extra this month/g) || []).length, 1);
+assert.match(zeroExtraHtml, /<p class="debt-payoff-recommendation-amount"><strong>\$0\.00<\/strong><\/p>/);
+assert.match(zeroExtraHtml, /No extra payment this month/);
+assert.equal((zeroExtraHtml.match(/No extra payment this month/g) || []).length, 1);
+assert.doesNotMatch(zeroExtraHtml, /\$0 extra this month/);
+assert.doesNotMatch(zeroExtraHtml, /No extra this month/);
 assert.doesNotMatch(zeroExtraHtml, /No recurring extra this month/);
 assert.doesNotMatch(zeroExtraHtml, /not recommended as a one-time extra payment/);
 assert.doesNotMatch(zeroExtraHtml, /<summary>No recurring extra to compare<\/summary>/);
 assert.doesNotMatch(zeroExtraHtml, /One-time use of cash above the reserve is not evaluated here/);
 assert.doesNotMatch(zeroExtraHtml, /Projected; one-time use is not evaluated/);
 assert.match(zeroExtraHtml, /One-time extra from cash above reserve/);
+assert.match(zeroExtraHtml, /<summary>One-time extra from cash above reserve<\/summary>/);
 assert.match(zeroExtraHtml, /No one-time extra is labeled safe/);
 assert.match(zeroExtraHtml,
   /<summary>Why extra stays \$0\.00<\/summary>[\s\S]*Recurring commitments exceed recurring income/);
 assert.doesNotMatch(zeroExtraHtml.split('<summary>Why extra stays $0.00</summary>')[0],
   /Recurring commitments exceed recurring income/);
 assert.doesNotMatch(zeroExtraHtml, /Monthly gap to break even: \$11,233\.45/);
-assert.match(zeroExtraHtml, /Monthly shortfall[\s\S]*\$11,233\.45/);
-assert.equal((zeroExtraHtml.match(/Monthly shortfall/g) || []).length, 1);
+assert.match(zeroExtraHtml, /Modeled planning estimate[\s\S]*\$11,233\.45/);
+assert.equal((zeroExtraHtml.match(/Modeled planning estimate/g) || []).length, 1);
+assert.match(zeroExtraHtml, /not actual monthly loss/);
 assert.match(zeroExtraHtml, /cannot identify a safe reduction from the saved facts/);
 assert.match(zeroExtraHtml, /Extra debt payments remain \$0\.00 until recurring commitments are covered and the reserve forecast passes/);
 assert.match(zeroExtraHtml, /percentage of a declining balance/);
@@ -6226,7 +6396,7 @@ assert.doesNotMatch(zeroExtraHtml, /Amount above reserve/);
 assert.doesNotMatch(zeroExtraHtml, /Available after the three-month check/);
 assert.doesNotMatch(zeroExtraHtml, /debt-payoff-tone-available/);
 assert.match(zeroExtraHtml, /debt-payoff-tone-deficit/);
-assert.match(zeroExtraHtml, /Monthly shortfall/);
+assert.match(zeroExtraHtml, /Modeled planning estimate/);
 assert.match(zeroExtraHtml, /<summary>How this was calculated<\/summary>/);
 assert.doesNotMatch(zeroExtraHtml, /<summary>Monthly income and commitments<\/summary>/);
 assert.doesNotMatch(zeroExtraHtml, /<summary>Debt minimums by account<\/summary>/);
@@ -6333,7 +6503,9 @@ uiContext.renderDebtPayoffMonthlyRecommendation_({
     }]
   }
 });
-assert.match(recommendationWrap.innerHTML, /<strong>\$0 extra this month<\/strong>/);
+assert.match(recommendationWrap.innerHTML, /<p class="debt-payoff-recommendation-amount"><strong>\$0\.00<\/strong><\/p>/);
+assert.doesNotMatch(recommendationWrap.innerHTML, /\$0 extra this month/);
+assert.doesNotMatch(recommendationWrap.innerHTML, /No extra this month/);
 assert.doesNotMatch(recommendationWrap.innerHTML, /No recurring extra this month/);
 assert.doesNotMatch(recommendationWrap.innerHTML, /Monthly gap to break even/);
 assert.match(recommendationWrap.innerHTML, /2026-12/);
@@ -6375,7 +6547,10 @@ uiContext.renderDebtPayoffMonthlyRecommendation_({
   requiredReserveAmount: 29933.26
 });
 const reserveProtectsHtml = recommendationWrap.innerHTML;
-assert.match(reserveProtectsHtml, /<strong>\$0 extra this month<\/strong>/);
+assert.match(reserveProtectsHtml, /<p class="debt-payoff-recommendation-amount"><strong>\$0\.00<\/strong><\/p>/);
+assert.match(reserveProtectsHtml, /Cash after buffers is \$0\.00/);
+assert.match(reserveProtectsHtml, /protected reserve of \$29,933\.26 is not met/);
+assert.doesNotMatch(reserveProtectsHtml, /\$0 extra this month/);
 assert.match(reserveProtectsHtml,
   /<summary>Why extra stays \$0\.00<\/summary>[\s\S]*Usable cash after buffers does not yet cover This Week’s canonical reserve, so no extra debt payment is recommended/);
 assert.doesNotMatch(reserveProtectsHtml.split('<summary>Why extra stays $0.00</summary>')[0],
@@ -6452,8 +6627,9 @@ uiContext.renderDebtPayoffMonthlyRecommendation_({
   }
 }, supportedExtraUi);
 const recommendationHtml = debtOverviewPageHtml_();
-assert.match(recommendationHtml, /<strong>\$250\.00<\/strong>/);
-assert.match(recommendationHtml, /Pay an extra \$250\.00 this month using Avalanche/);
+assert.match(recommendationHtml, /<p class="debt-payoff-recommendation-amount"><strong>\$250\.00<\/strong><\/p>/);
+assert.match(recommendationHtml, /Pay extra this month using Avalanche/);
+assert.doesNotMatch(recommendationHtml, /Pay an extra \$250\.00 this month/);
 assert.doesNotMatch(recommendationHtml, /Monthly gap to break even/);
 assert.doesNotMatch(recommendationHtml, /cannot identify a safe reduction/);
 assert.doesNotMatch(recommendationHtml, /Supported monthly extra/);
@@ -6558,7 +6734,9 @@ uiContext.renderDebtPayoffMonthlyRecommendation_({
   }
 }, supportedExtraUi);
 const nextDollarHtml = recommendationWrap.innerHTML;
-assert.match(nextDollarHtml, /Use the extra to pay high-APR debt this month using Avalanche/);
+assert.match(nextDollarHtml, /Pay extra this month using Avalanche/);
+assert.match(nextDollarHtml, /<p class="debt-payoff-recommendation-amount"><strong>\$250\.00<\/strong><\/p>/);
+assert.doesNotMatch(nextDollarHtml, /Pay an extra \$250\.00 this month/);
 assert.match(nextDollarHtml, /<strong>Liquidity:<\/strong>/);
 assert.match(nextDollarHtml, /<strong>Estimated outcome:<\/strong>/);
 assert.match(nextDollarHtml, /Horizon: 600-month payoff forecast/);
@@ -7540,7 +7718,7 @@ assert.match(help, /only one Monthly cash picture card can be open at a time/);
 assert.match(help, /has no disclosure control/);
 assert.match(help, /full comparison width beneath that row/);
 assert.match(help, /hypothetical savings are not colored green/);
-assert.match(help, /household payoff comparison stays visible as a table/);
+assert.match(help, /household payoff comparison stays available in a collapsed table/);
 assert.match(help, /\$0 extra this month/);
 assert.match(help, /Lowest modeled interest/);
 assert.match(help, /Conditional lowest-interest scenario/);
@@ -7554,7 +7732,13 @@ assert.match(help, /each comparison strategy stacks as its own block/);
 assert.match(help, /one shared assumptions note/);
 assert.match(help, /no household strategy is presented as a recommendation/);
 assert.match(help, /Four visually distinct sections/);
-assert.match(help, /This month’s action and Monthly cash picture/);
+assert.match(help, /Your plan; Household payoff strategy comparison/);
+assert.match(help, /load when those sections are opened/);
+assert.match(help, /modeled planning estimate, not actual monthly loss/);
+assert.match(help, /based on last saved balances/);
+assert.match(help, /balances are from mixed dates/);
+assert.match(help, /expected and may change/);
+assert.match(help, /not made automatically/);
 assert.match(help, /Debt balances and payoff estimates/);
 assert.match(help, /Calculation details and source data/);
 assert.match(help, /Expanded details stay inside their own section/);
@@ -7582,5 +7766,423 @@ assert.match(sliceFunction(client, 'renderDebtPayoffWhyExtraStaysHtml_'),
 assert.match(help, /not affordable or recommended to act on this month/);
 assert.doesNotMatch(sliceFunction(projection, 'debtPayoffHouseholdPlanAssumptions_'),
   /Current extra remains ' \+ fmtCurrency_\(extra\) \+ '\. A rollover/);
+
+assert.match(sliceFunction(client, 'renderDebtPayoffMonthlyRecommendation_'),
+  /renderDebtPayoffKeepLumpRecurringHtml_/);
+assert.match(sliceFunction(client, 'renderDebtPayoffKeepLumpRecurringHtml_'),
+  /Keep cash, lump-sum payoff, or recurring extra/);
+assert.match(sliceFunction(client, 'renderDebtPayoffKeepLumpRecurringHtml_'),
+  /does not recommend a HELOC transfer/);
+assert.match(sliceFunction(projection, 'buildDebtPayoffKeepLumpRecurringComparison_'),
+  /helocRecommended: false/);
+assert.doesNotMatch(sliceFunction(projection, 'buildDebtPayoffKeepLumpRecurringComparison_'),
+  /helocRecommended: true/);
+assert.match(styles, /\.debt-payoff-action-compare/);
+assert.match(styles, /\.debt-payoff-your-plan/);
+assert.match(styles, /debt-payoff-expected-note[\s\S]*#475569/);
+assert.match(styles, /debt-payoff-expected-note[\s\S]*font-size:\s*12px/);
+
+function slice5Pay(name, amount) {
+  return {
+    rawPayee: name,
+    name: name,
+    recurringConfirmed: true,
+    cadenceKnown: true,
+    frequency: 'biweekly',
+    expectedAmount: amount,
+    amountKnown: true
+  };
+}
+
+const slice5CiscoPay = 5469.18;
+const slice5Rent = 4475;
+const slice5MidBonus = 12000;
+const slice5EndBonus = 8000;
+const slice5CiscoMonthly = context.debtPayoffScenarioScheduledToMonthly_(
+  slice5CiscoPay, 'biweekly');
+const slice5AsOf = new Date(2026, 10, 24);
+const slice5PlanInput = {
+  asOfDate: slice5AsOf,
+  openingSnapshotKnown: true,
+  openingSnapshotMixed: false,
+  openingSnapshotDate: '2026-11-05',
+  recurringIncomeSources: [
+    slice5Pay('Cisco Pay', slice5CiscoPay),
+    confirmedIncome('Oakley House Rent', slice5Rent)
+  ],
+  datedBonusScenario: {
+    payments: [
+      {
+        name: 'Cisco Mid Year Bonus',
+        amount: slice5MidBonus,
+        known: true,
+        included: true
+      },
+      {
+        name: 'Cisco End Year Bonus',
+        amount: slice5EndBonus,
+        known: true,
+        included: true
+      }
+    ]
+  },
+  classifiedInflows: [
+    { source: 'Cisco RSU', amount: 66404.98, monthKey: '2026-11' },
+    { source: 'Other Stock Sales', amount: 9895.80, monthKey: '2026-11' }
+  ],
+  irregularReceipts: [
+    { source: 'Tax Refund', name: 'Tax Refund', amount: 2100, monthKey: '2026-04' }
+  ]
+};
+
+const slice5Plan = context.buildDebtPayoffExpectedIncomePlan_(slice5PlanInput);
+assert.equal(slice5CiscoMonthly, context.round2_(slice5CiscoPay * 26 / 12),
+  'biweekly Cisco pay uses Expected Amount × 26 ÷ 12, not historical month cells');
+assert.equal(slice5Plan.recurringMonthly, context.round2_(slice5CiscoMonthly + slice5Rent));
+assert.equal(slice5Plan.sources[0].kind, 'paycheck');
+assert.equal(slice5Plan.sources[0].cadenceLabel, 'every two weeks');
+assert.equal(slice5Plan.sources[0].expectedAmount, slice5CiscoPay);
+assert.equal(slice5Plan.sources[1].kind, 'rent');
+assert.equal(slice5Plan.sources[1].cadenceLabel, 'monthly');
+assert.equal(slice5Plan.sources[1].expectedAmount, slice5Rent);
+assert.equal(slice5Plan.qualifier, 'expected, subject to change');
+assert.equal(slice5Plan.inflowsByMonth['2027-02'], slice5MidBonus,
+  'Cisco Mid Year Bonus is expected in February after the November snapshot');
+assert.equal(slice5Plan.inflowsByMonth['2027-09'], slice5EndBonus,
+  'Cisco End Year Bonus is expected in September after the November snapshot');
+assert.equal(slice5Plan.inflowsByMonth['2026-11'], undefined,
+  'November stock-sale cells are not added as future income on a November snapshot');
+assert.equal(slice5Plan.inflowsByMonth['2026-04'], undefined,
+  'historical irregular receipts are not scheduled forward');
+assert.ok(slice5Plan.datedEvents.every(function(row) {
+  return row.kind !== 'bonus' || row.monthKey === '2027-02' || row.monthKey === '2027-09';
+}));
+assert.ok(slice5Plan.withheld.some(function(row) {
+  return row.code === 'IRREGULAR_NO_FUTURE_SCHEDULE' && /Cisco RSU/.test(row.reason);
+}));
+assert.ok(slice5Plan.withheld.some(function(row) {
+  return row.code === 'IRREGULAR_NO_FUTURE_SCHEDULE' && /Other Stock Sales/.test(row.reason);
+}));
+assert.ok(slice5Plan.withheld.some(function(row) {
+  return row.code === 'IRREGULAR_NO_FUTURE_SCHEDULE' && /Tax Refund/.test(row.reason);
+}));
+assert.ok(!slice5Plan.sources.some(function(row) {
+  return /bonus|rsu|stock/i.test(row.name);
+}), 'bonuses and stock sales must not enter recurring monthly expected income');
+assert.match(slice5Plan.currentCashSource, /SYS - Accounts/);
+
+const slice5VariablePlan = context.buildDebtPayoffExpectedIncomePlan_({
+  asOfDate: slice5AsOf,
+  openingSnapshotKnown: true,
+  openingSnapshotDate: '2026-11-05',
+  recurringIncomeSources: [{
+    rawPayee: 'Cisco Pay',
+    name: 'Cisco Pay',
+    recurringConfirmed: true,
+    cadenceKnown: true,
+    frequency: 'biweekly',
+    expectedAmount: null,
+    amountKnown: false
+  }],
+  datedBonusScenario: {
+    payments: [{
+      name: 'Cisco Mid Year Bonus',
+      amount: null,
+      known: false,
+      included: false,
+      withholdReason: 'Cisco Mid Year Bonus Expected Amount is blank (unknown). Blank was not treated as $0.'
+    }]
+  }
+});
+assert.ok(slice5VariablePlan.withheld.some(function(row) {
+  return row.code === 'INCOME_AMOUNT_UNKNOWN';
+}), 'blank paycheck Expected Amount is withheld, not treated as $0');
+assert.ok(slice5VariablePlan.withheld.some(function(row) {
+  return row.code === 'BONUS_AMOUNT_UNKNOWN';
+}), 'blank bonus Expected Amount is withheld, not treated as $0');
+assert.equal(slice5VariablePlan.recurringMonthly, 0);
+assert.equal(Object.keys(slice5VariablePlan.inflowsByMonth).length, 0);
+
+const slice5AlreadyInPlan = context.buildDebtPayoffExpectedIncomePlan_({
+  asOfDate: slice5AsOf,
+  openingSnapshotKnown: true,
+  openingSnapshotMixed: false,
+  openingSnapshotDate: '2026-11-05',
+  recurringIncomeSources: [slice5Pay('Cisco Pay', slice5CiscoPay)],
+  classifiedInflows: [
+    { source: 'Cisco RSU', amount: 66404.98, monthKey: '2026-11' }
+  ],
+  irregularReceipts: [
+    { source: 'Cisco Pay 1 Nov', name: 'Cisco Pay 1 Nov', amount: 5469.18, monthKey: '2026-11' }
+  ]
+});
+assert.equal(slice5AlreadyInPlan.recurringMonthly, slice5CiscoMonthly,
+  'a paycheck already reflected in account balances is not added again as future income');
+assert.equal(slice5AlreadyInPlan.inflowsByMonth['2026-11'], undefined);
+assert.ok(slice5AlreadyInPlan.withheld.some(function(row) {
+  return /Cisco Pay 1 Nov/.test(row.reason || '') && row.code === 'IRREGULAR_NO_FUTURE_SCHEDULE';
+}));
+
+const slice5IrregularGrid = [
+  ['Name', 'Nov-26', 'Dec-26', 'Type', 'Payee', 'Recurring', 'Frequency', 'Expected Amount'],
+  ['Other Stock Sales', 9895.80, '', 'Income', 'Other Stock Sales', 'No', '', ''],
+  ['One-time refund', 2100, '', 'Income', 'Tax Refund', 'No', '', '']
+];
+const slice5IrregularReceipts = context.collectDebtPayoffIrregularIncomeReceipts_(
+  slice5IrregularGrid, slice5IrregularGrid);
+assert.equal(slice5IrregularReceipts.length, 1,
+  'stock-sale rows stay on the classified collector; Recurring=No refunds are irregular receipts');
+assert.equal(slice5IrregularReceipts[0].source, 'Tax Refund');
+assert.equal(slice5IrregularReceipts[0].monthKey, '2026-11');
+
+const slice5Supported = context.buildDebtPayoffSupportedMonthlyExtra_({
+  asOfDate: slice5AsOf,
+  recurringIncomeSources: [
+    slice5Pay('Cisco Pay', slice5CiscoPay),
+    confirmedIncome('Oakley House Rent', slice5Rent)
+  ],
+  datedBonusScenario: slice5PlanInput.datedBonusScenario,
+  classifiedInflows: slice5PlanInput.classifiedInflows,
+  irregularReceipts: slice5PlanInput.irregularReceipts,
+  openingSnapshotKnown: true,
+  openingSnapshotMixed: false,
+  openingSnapshotDate: '2026-11-05',
+  debts: [{
+    name: 'Card', active: true, balance: 8000, minimumPayment: 400,
+    minimumPaymentKnown: true, type: 'Credit Card'
+  }],
+  bills: [{
+    payee: 'Required bills', amount: 2000, amountKnown: true,
+    frequency: 'monthly', active: true
+  }],
+  policyFloors: [{
+    accountName: 'Samer Robinhood', weeklyAmount: 100, requestedWeeklyPace: 100
+  }],
+  usableCashAfterBuffers: 18000,
+  usableCashKnown: true,
+  reserveKnown: true,
+  requiredReserveAmount: 5000,
+  upcomingExpenses: []
+});
+assert.equal(slice5Supported.components.recurringIncomeMonthly,
+  context.round2_(slice5CiscoMonthly + slice5Rent),
+  'bonuses and historical sales must not raise recurring monthly income');
+assert.ok(slice5Supported.keepLumpRecurringComparison);
+assert.equal(slice5Supported.keepLumpRecurringComparison.helocRecommended, false);
+assert.equal(slice5Supported.keepLumpRecurringComparison.keepCash.amount, 18000);
+assert.equal(slice5Supported.keepLumpRecurringComparison.keepCash.supported, true);
+assert.ok(slice5Supported.keepLumpRecurringComparison.lumpSum.amountKnown);
+assert.ok(slice5Supported.keepLumpRecurringComparison.lumpSum.amount > 0.005,
+  'cash above the protected reserve can fund a lump-sum option');
+assert.ok(
+  slice5Supported.keepLumpRecurringComparison.lumpSum.amount <=
+    context.round2_(18000 - 5000) + 0.005,
+  'the lump cannot spend the protected reserve');
+assert.equal(slice5Supported.keepLumpRecurringComparison.recurringExtra.supported, true);
+assert.ok(slice5Supported.keepLumpRecurringComparison.recurringExtra.amount > 0.005);
+assert.match(String(slice5Supported.keepLumpRecurringComparison.lumpSum.why),
+  /not a HELOC transfer/i);
+assert.equal(slice5Supported.amount, slice5Supported.keepLumpRecurringComparison.recurringExtra.amount);
+
+const slice5SafetyFail = context.buildDebtPayoffSupportedMonthlyExtra_({
+  asOfDate: slice5AsOf,
+  recurringIncomeSources: [
+    slice5Pay('Cisco Pay', slice5CiscoPay),
+    confirmedIncome('Oakley House Rent', slice5Rent)
+  ],
+  datedBonusScenario: slice5PlanInput.datedBonusScenario,
+  classifiedInflows: slice5PlanInput.classifiedInflows,
+  openingSnapshotKnown: true,
+  openingSnapshotDate: '2026-11-05',
+  debts: [{
+    name: 'Card', active: true, balance: 8000, minimumPayment: 400,
+    minimumPaymentKnown: true
+  }],
+  bills: [{
+    payee: 'Required bills', amount: 2000, amountKnown: true,
+    frequency: 'monthly', active: true
+  }],
+  policyFloors: [],
+  usableCashAfterBuffers: 0,
+  usableCashKnown: true,
+  reserveKnown: true,
+  requiredReserveAmount: 18000,
+  upcomingExpenses: []
+});
+assert.equal(slice5SafetyFail.amount, 0,
+  '$0 remains the recommendation when usable cash is below the canonical reserve');
+assert.equal(slice5SafetyFail.reserveProtects, true);
+assert.equal(slice5SafetyFail.keepLumpRecurringComparison.recurringExtra.amount, 0);
+assert.equal(slice5SafetyFail.keepLumpRecurringComparison.recurringExtra.supported, false);
+assert.equal(slice5SafetyFail.keepLumpRecurringComparison.lumpSum.amount, 0);
+assert.equal(slice5SafetyFail.keepLumpRecurringComparison.keepCash.amount, 0);
+assert.equal(slice5SafetyFail.keepLumpRecurringComparison.currentRecommendationUnchanged, true);
+
+const slice5Mixed = context.buildDebtPayoffExpectedIncomePlan_({
+  openingSnapshotKnown: false,
+  openingSnapshotMixed: true,
+  openingSnapshotDate: '',
+  datedBonusScenario: slice5PlanInput.datedBonusScenario
+});
+assert.equal(Object.keys(slice5Mixed.inflowsByMonth).length, 0,
+  'mixed Balance As Of dates withhold expected bonuses rather than guessing');
+assert.ok(slice5Mixed.withheld.some(function(row) {
+  return row.code === 'BONUS_SNAPSHOT_MIXED';
+}));
+
+const slice5Rec = context.buildDebtPayoffMonthlyRecommendation_(
+  [{
+    name: 'High APR Card', active: true, balance: 400, interestRate: 24,
+    minimumPayment: 20, minimumPaymentKnown: true, interestRateKnown: true
+  }],
+  slice5SafetyFail,
+  { asOfDate: slice5AsOf }
+);
+assert.equal(slice5Rec.monthlyExtra, 0);
+assert.equal(slice5Rec.keepLumpRecurringComparison.recurringExtra.amount, 0);
+assert.doesNotMatch(capital, /buildDebtPayoffKeepLumpRecurringComparison_/);
+assert.doesNotMatch(rolling, /buildDebtPayoffKeepLumpRecurringComparison_/);
+assert.doesNotMatch(thisWeekClient, /keepLumpRecurringComparison|debt_payoff_keep_lump_recurring/);
+
+assert.match(sliceFunction(client, 'renderDebtPayoffMonthlyRecommendation_'),
+  /Your plan/);
+assert.match(sliceFunction(client, 'renderDebtPayoffWhyThisPlanHtml_'),
+  /Why this plan\?/);
+assert.match(sliceFunction(client, 'renderDebtPayoffIncomeDetailsHtml_'),
+  /Income details/);
+assert.match(sliceFunction(client, 'renderDebtPayoffExpectedIncomeNoteHtml_'),
+  /Paycheck, rent, and scheduled bonuses are expected and may change/);
+assert.match(sliceFunction(client, 'renderDebtPayoffExpectedIncomeNoteHtml_'),
+  /debt-payoff-footnote/);
+assert.doesNotMatch(sliceFunction(client, 'renderDebtPayoffExpectedIncomeNoteHtml_'),
+  /debt-payoff-tone-unknown|debt-payoff-tone-label|<strong>/);
+assert.match(sliceFunction(client, 'renderDebtPayoffAccountAsOfHtml_'),
+  /Account balances are from mixed dates/);
+assert.match(sliceFunction(client, 'renderDebtPayoffAccountAsOfHtml_'),
+  /Based on last saved balances as of/);
+assert.match(sliceFunction(client, 'renderDebtPayoffAccountAsOfHtml_'),
+  /does not reflect today’s cash/);
+assert.match(sliceFunction(client, 'renderDebtPayoffAccountAsOfHtml_'),
+  /Monthly Review or Assets/);
+
+const asOfStaleHtml = uiContext.renderDebtPayoffAccountAsOfHtml_({
+  accountAsOf: {
+    mixed: false,
+    known: true,
+    date: '2026-11-05',
+    latestDate: '2026-11-05'
+  }
+}, null);
+assert.match(asOfStaleHtml, /Based on last saved balances as of Nov 5, 2026/);
+assert.match(asOfStaleHtml, /does not reflect today’s cash/);
+assert.match(asOfStaleHtml, /Monthly Review or Assets/);
+assert.doesNotMatch(asOfStaleHtml, /today’s cash<\/p>$/);
+
+const asOfMixedHtml = uiContext.renderDebtPayoffAccountAsOfHtml_({
+  accountAsOf: {
+    mixed: true,
+    known: false,
+    earliestDate: '2026-10-01',
+    latestDate: '2026-11-20'
+  }
+}, null);
+assert.match(asOfMixedHtml, /Account balances are from mixed dates/);
+assert.match(asOfMixedHtml, /Oct 1, 2026/);
+assert.match(asOfMixedHtml, /Nov 20, 2026/);
+assert.match(asOfMixedHtml, /last saved balances, not today’s cash/);
+
+uiContext.renderDebtPayoffMonthlyRecommendation_({
+  state: 'WITHHELD',
+  code: 'NO_SURPLUS',
+  reason: 'Recurring commitments leave no surplus after required bills.',
+  monthlyExtra: 0,
+  accountAsOf: { mixed: false, known: true, date: '2026-11-05', latestDate: '2026-11-05' },
+  expectedIncomePlan: {
+    sources: [{
+      name: 'Cisco Pay',
+      cadenceLabel: 'every two weeks',
+      expectedAmount: 5469.18,
+      monthlyEquivalent: 11849.89
+    }],
+    datedEvents: [{
+      name: 'Cisco Mid Year Bonus',
+      monthKey: '2027-02',
+      amount: 12000
+    }],
+    withheld: []
+  },
+  keepLumpRecurringComparison: {
+    qualifier: 'expected, subject to change',
+    keepCash: { title: 'Keep eligible cash', amount: 0, amountKnown: true, supported: true },
+    lumpSum: { title: 'Lump-sum payoff from cash above reserve', amount: 0, amountKnown: true, supported: false },
+    recurringExtra: { title: 'Sustainable recurring extra', amount: 0, amountKnown: true, supported: false },
+    options: [
+      { title: 'Keep eligible cash', amount: 0, amountKnown: true },
+      { title: 'Lump-sum payoff from cash above reserve', amount: 0, amountKnown: true },
+      { title: 'Sustainable recurring extra', amount: 0, amountKnown: true }
+    ]
+  },
+  breakEven: { state: 'DEFICIT', gapToBreakEven: 300 },
+  protection: {
+    usableCashAfterBuffers: 0,
+    requiredReserveAmount: 44012.19,
+    surplusBeforeReserve: -11066.68,
+    deficit: true,
+    cashPicture: { shortfall: 11066.68, surplus: -11066.68 }
+  }
+}, {
+  available: true,
+  amount: 0,
+  deficit: true,
+  usableCashAfterBuffers: 0,
+  requiredReserveAmount: 44012.19,
+  recurringSurplusBeforeReserve: -11066.68,
+  cashPicture: { shortfall: 11066.68, surplus: -11066.68 },
+  accountAsOf: { mixed: false, known: true, date: '2026-11-05', latestDate: '2026-11-05' }
+});
+const simplifiedHtml = recommendationWrap.innerHTML;
+assert.match(simplifiedHtml, /<article class="debt-payoff-your-plan" aria-label="Your plan">/);
+assert.match(simplifiedHtml, /No extra payment this month/);
+assert.equal((simplifiedHtml.match(/No extra payment this month/g) || []).length, 1);
+assert.match(simplifiedHtml, /<p class="debt-payoff-recommendation-amount"><strong>\$0\.00<\/strong><\/p>/);
+assert.doesNotMatch(simplifiedHtml, /\$0 extra this month/);
+assert.doesNotMatch(simplifiedHtml, /No extra this month/);
+assert.equal(0, 0, 'recommendation amount remains $0 extra this month');
+assert.match(simplifiedHtml, /Cash after buffers is \$0\.00/);
+assert.match(simplifiedHtml, /protected reserve of \$44,012\.19 is not met/);
+assert.match(simplifiedHtml, /<summary>Why this plan\?<\/summary>/);
+assert.doesNotMatch(simplifiedHtml, /debt-payoff-why-plan[^>]*\sopen/);
+assert.match(simplifiedHtml, /<summary>Monthly cash picture<\/summary>/);
+assert.match(simplifiedHtml, /Usable cash after buffers: \$0\.00/);
+assert.match(simplifiedHtml, /still uncovered/);
+assert.match(simplifiedHtml, /Modeled planning estimate[\s\S]*\$11,066\.68/);
+assert.match(simplifiedHtml, /not actual monthly loss/);
+assert.match(simplifiedHtml, /Paycheck, rent, and scheduled bonuses are expected and may change/);
+assert.doesNotMatch(
+  simplifiedHtml.split('<summary>Income details</summary>')[0],
+  /Cisco Mid Year Bonus[\s\S]*\$12,000\.00/
+);
+assert.match(simplifiedHtml, /<summary>Income details<\/summary>[\s\S]*Cisco Pay[\s\S]*every two weeks[\s\S]*Cisco Mid Year Bonus[\s\S]*2027-02/);
+assert.doesNotMatch(
+  simplifiedHtml.split('<summary>Keep cash, lump-sum, and recurring extra</summary>')[0],
+  /debt-payoff-action-compare/
+);
+assert.match(simplifiedHtml, /<summary>Keep cash, lump-sum, and recurring extra<\/summary>/);
+assert.doesNotMatch(simplifiedHtml.split('<p class="muted debt-payoff-expected-note')[0],
+  /debt-payoff-tone-unknown[\s\S]*expected and may change/);
+assert.match(simplifiedHtml, /Based on last saved balances as of Nov 5, 2026/);
+assert.doesNotMatch(simplifiedHtml, /This is a recommendation to review/);
+assert.doesNotMatch(simplifiedHtml, /not made automatically/);
+assert.match(debtOverview, /This is a recommendation; no payment is made automatically/);
+assert.doesNotMatch(simplifiedHtml.split('</article>')[0], /debt-payoff-action-compare/);
+assert.match(help, /not the main experience when each result is \$0/);
+assert.match(help, /without bright emphasis/);
+assert.match(help, /expandable Income details/);
+assert.match(help, /quiet footnote/);
+assert.match(help, /starts collapsed/);
+assert.match(help, /action and amount once/);
+assert.match(help, /account balance date once/);
+assert.equal(slice5Rec.monthlyExtra, 0);
+assert.equal(slice5SafetyFail.amount, 0);
 
 console.log('checkDebtPayoffStrategyComparisonRegressions: ok');

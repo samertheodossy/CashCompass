@@ -2117,6 +2117,32 @@
     margin: 0 0 8px;
     font-size: 15px;
   }
+  .debt-payoff-your-plan {
+    margin: 0 0 14px;
+    padding: 14px 16px;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    background: #ffffff;
+  }
+  .debt-payoff-your-plan .debt-payoff-expected-note,
+  .debt-payoff-your-plan .debt-payoff-as-of,
+  .debt-payoff-your-plan .debt-payoff-plan-why {
+    color: #475569;
+  }
+  .debt-payoff-your-plan .debt-payoff-expected-note {
+    font-size: 12px;
+    margin-top: 10px;
+  }
+  .debt-payoff-why-plan {
+    margin: 10px 0 0;
+  }
+  .debt-payoff-why-plan-heading,
+  .debt-payoff-why-plan-facts {
+    margin: 0 0 8px;
+  }
+  .debt-payoff-why-plan-facts {
+    padding-left: 1.15rem;
+  }
   .debt-payoff-recommendation-amount {
     margin: 4px 0 8px;
     font-size: 1.35rem;
@@ -2370,6 +2396,9 @@
     gap: 12px;
     margin: 12px 0 4px;
   }
+  .debt-payoff-action-compare {
+    grid-template-columns: repeat(3, minmax(12rem, 1fr));
+  }
   .debt-payoff-one-time-compare-item {
     display: flex;
     flex-direction: column;
@@ -2386,7 +2415,8 @@
     line-height: 1.4;
   }
   @media (max-width: 900px) {
-    .debt-payoff-one-time-compare {
+    .debt-payoff-one-time-compare,
+    .debt-payoff-action-compare {
       grid-template-columns: 1fr;
     }
   }

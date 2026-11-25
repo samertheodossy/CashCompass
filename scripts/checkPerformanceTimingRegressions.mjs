@@ -302,11 +302,14 @@ assert.match(functionSource_(debtPayoffSource, 'buildDebtPayoffPositionFromFacts
   /sumExpensePaymentsForDebtPayees_/,
   'Debt Overview position must batch CF paid totals in one year-sheet pass');
 assert.match(functionSource_(debtPayoffClientSource, 'loadDebtPayoffReadSection'),
-  /renderDebtPayoffMonthlyRecommendation_[\s\S]*?loadDebtPayoffPositionSection_\(requestId\)[\s\S]*?getDebtPayoffRecommendationData\(\)/,
+  /renderDebtPayoffMonthlyRecommendation_[\s\S]*?maybeLoadDebtPayoffPositionIfOpen_\(requestId\)[\s\S]*?getDebtPayoffRecommendationData\(\)/,
   'Debt Overview client must paint the monthly recommendation before requesting position data');
 assert.doesNotMatch(functionSource_(debtPayoffClientSource, 'loadDebtPayoffReadSection'),
   /getDebtPayoffReadData\(\)|getDebtPayoffPositionData\(\)/,
   'Debt Overview initial load must not wait on the combined recommendation+position RPC');
+assert.match(functionSource_(debtPayoffSource, 'getDebtPayoffRecommendationData'),
+  /includeHouseholdPlan:\s*false/,
+  'Debt Overview recommendation RPC must not run household 600-month simulations before Your plan');
 assert.doesNotMatch(debtPayoffSource,
   /CacheService/,
   'Debt Overview load must not use a long-lived CacheService snapshot');
