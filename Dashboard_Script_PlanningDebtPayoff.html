@@ -13,6 +13,10 @@ var __debtPayoffHouseholdLoadedRequestId_ = 0;
 var __debtPayoffRecFailed_ = false;
 var DEBT_PAYOFF_SCENARIO_BONUS_NAMES_ = ['Cisco Mid Year Bonus', 'Cisco End Year Bonus'];
 var __debtPayoffHouseholdPlanMeta_ = null;
+var __debtPayoffBonusPlanSelection_ = null;
+var __debtPayoffLastRec_ = null;
+var __debtPayoffLastSupported_ = null;
+var DEBT_PAYOFF_BONUS_PLAN_STORAGE_KEY_ = 'cashcompass.debtOverview.bonusPlanSelection';
 
 function settleDebtPayoffReadInFlight_() {
   if (!__debtPayoffRecInFlight_ && !__debtPayoffPositionInFlight_) {
@@ -84,6 +88,8 @@ function loadDebtPayoffReadSection() {
   __debtPayoffHouseholdLoadedRequestId_ = 0;
   __debtPayoffRecFailed_ = false;
   __debtPayoffReadCache = null;
+  __debtPayoffLastRec_ = null;
+  __debtPayoffLastSupported_ = null;
   bindDebtPayoffPositionLazyLoad_();
   var statusEl = document.getElementById('debt_payoff_read_status');
   var wrap = document.getElementById('debt_payoff_read_table_wrap');
@@ -559,6 +565,11 @@ function renderDebtPayoffReadData_(data) {
 function formatDebtPayoffRecommendedExtraAmount_(rec, supported) {
   if (rec && rec.code === 'FACTS_MISSING') return '—';
   if (supported && supported.available !== true) return '—';
+  var selected = rec && rec.bonusPlanSelection;
+  if (selected && selected.selectedScenarioKey === 'expected_bonuses' &&
+      selected.thisMonthAmount != null && isFinite(Number(selected.thisMonthAmount))) {
+    return fmtCurrency(selected.thisMonthAmount);
+  }
   if (rec && rec.state === 'RECOMMENDED' && rec.monthlyExtra != null &&
       isFinite(Number(rec.monthlyExtra))) {
     return fmtCurrency(rec.monthlyExtra);
@@ -648,7 +659,8 @@ function debtPayoffSupportedFromProtection_(protection) {
               protection.cashSafetyReconciliation.inWindowUpcoming) || null),
           oneTimeAllocationEvaluated: protection.oneTimeAllocationEvaluated === true
         }
-      : null
+      : null,
+    bankCashForecast: protection.bankCashForecast || null
   };
 }
 
@@ -680,7 +692,7 @@ function renderDebtPayoffReserveProtectionHtml_(supported) {
   if (supported.requiredReserveAmount != null &&
       isFinite(Number(supported.requiredReserveAmount))) {
     shown += 1;
-    parts.push('<tr><th scope="row">Canonical reserve</th><td class="debt-payoff-num">' +
+    parts.push('<tr><th scope="row">This Week 90-day reserve</th><td class="debt-payoff-num">' +
       fmtCurrency(supported.requiredReserveAmount) + '</td></tr>');
   }
   parts.push('</tbody></table>');
@@ -723,6 +735,7 @@ function renderDebtPayoffCalculationDetailsHtml_(supported, rec) {
   parts.push('<summary>How this was calculated</summary>');
   parts.push('<div class="debt-payoff-details-body">');
   parts.push(renderDebtPayoffDetailsSummaryHtml_(supported, rec));
+  parts.push('<p class="muted debt-payoff-expected-note">The 3-month extra-safety check in this section uses This Week’s 90-day reserve kernel. It does not add scheduled bonuses and is not the selected-scenario forecast.</p>');
   parts.push(missing);
   var cashPictureVisible = debtPayoffCashPictureIsVisible_(rec, supported);
   if (!cashPictureVisible) {
@@ -734,7 +747,11 @@ function renderDebtPayoffCalculationDetailsHtml_(supported, rec) {
     parts.push(renderDebtPayoffNestedDetailsHtml_('Reserve protection',
       renderDebtPayoffReserveProtectionHtml_(breakdown)));
   }
-  parts.push(renderDebtPayoffNestedDetailsHtml_('Upcoming expenses', cashSafety));
+  parts.push(renderDebtPayoffNestedDetailsHtml_('Upcoming expenses',
+    cashSafety
+      ? '<p class="muted debt-payoff-expected-note">This 3-month extra-safety check uses This Week’s 90-day reserve kernel. It does not add scheduled bonuses and is not the selected-scenario forecast.</p>' +
+        cashSafety
+      : ''));
   parts.push(source);
   parts.push('</div></details></section>');
   return parts.join('');
@@ -826,6 +843,662 @@ function renderDebtPayoffKeepLumpRecurringHtml_(comparison) {
     }
     parts.push('</div></details>');
   }
+  parts.push('</section>');
+  return parts.join('');
+}
+
+function debtPayoffNormalizeBonusScenarioKey_(key) {
+  return key === 'expected_bonuses' ? 'expected_bonuses' : 'base';
+}
+
+function debtPayoffReadStoredBonusPlanSelection_() {
+  try {
+    if (typeof sessionStorage === 'undefined' || !sessionStorage) return null;
+    var stored = sessionStorage.getItem(DEBT_PAYOFF_BONUS_PLAN_STORAGE_KEY_);
+    if (stored === 'expected_bonuses' || stored === 'base') return stored;
+  } catch (err) {}
+  return null;
+}
+
+function debtPayoffWriteStoredBonusPlanSelection_(key) {
+  try {
+    if (typeof sessionStorage === 'undefined' || !sessionStorage) return;
+    sessionStorage.setItem(
+      DEBT_PAYOFF_BONUS_PLAN_STORAGE_KEY_,
+      debtPayoffNormalizeBonusScenarioKey_(key)
+    );
+  } catch (err) {}
+}
+
+function debtPayoffCurrentBonusScenarioKey_() {
+  if (__debtPayoffBonusPlanSelection_ === 'expected_bonuses' ||
+      __debtPayoffBonusPlanSelection_ === 'base') {
+    return __debtPayoffBonusPlanSelection_;
+  }
+  var stored = debtPayoffReadStoredBonusPlanSelection_();
+  if (stored === 'expected_bonuses' || stored === 'base') {
+    __debtPayoffBonusPlanSelection_ = stored;
+    return stored;
+  }
+  return 'base';
+}
+
+function debtPayoffApplyBonusPlanSelection_(key) {
+  __debtPayoffBonusPlanSelection_ = debtPayoffNormalizeBonusScenarioKey_(key);
+  debtPayoffWriteStoredBonusPlanSelection_(__debtPayoffBonusPlanSelection_);
+  renderDebtPayoffMonthlyRecommendation_(
+    __debtPayoffLastRec_,
+    __debtPayoffLastSupported_
+  );
+}
+
+function debtPayoffBonusScenarioChoiceLabel_(key) {
+  return debtPayoffNormalizeBonusScenarioKey_(key) === 'expected_bonuses'
+    ? 'Include scheduled bonuses as income'
+    : 'No bonus';
+}
+
+function debtPayoffBonusScenarioCardTitle_(key) {
+  return debtPayoffNormalizeBonusScenarioKey_(key) === 'expected_bonuses'
+    ? 'Include scheduled bonuses'
+    : 'No bonus';
+}
+
+function debtPayoffBonusPlanRound_(amount) {
+  var n = Number(amount);
+  if (!isFinite(n)) return 0;
+  return Math.round(n * 100) / 100;
+}
+
+function debtPayoffBonusScenarioAsOfMonthKey_(analysis) {
+  analysis = analysis || {};
+  var months = (analysis.base && analysis.base.months) ||
+    (analysis.expectedIncome && analysis.expectedIncome.months) ||
+    [];
+  return (months[0] && months[0].monthKey) || '';
+}
+
+function debtPayoffBonusScenarioSelectedPlan_(analysis, selectedKey) {
+  analysis = analysis || {};
+  var key = debtPayoffNormalizeBonusScenarioKey_(
+    selectedKey != null ? selectedKey : analysis.selectedScenarioKey);
+  var scenario = key === 'expected_bonuses'
+    ? (analysis.expectedIncome || {})
+    : (analysis.base || {});
+  var plan = scenario.payoffPlan ||
+    (key === 'expected_bonuses' ? analysis.expectedConditionalRecommendation : null) ||
+    {};
+  var asOfMonthKey = debtPayoffBonusScenarioAsOfMonthKey_(analysis);
+  var recurringExtra = scenario.recurringExtra != null
+    ? debtPayoffBonusPlanRound_(scenario.recurringExtra)
+    : debtPayoffBonusPlanRound_(analysis.recommendationAmount);
+  var oneTimeAmount = debtPayoffBonusPlanRound_(
+    plan.amount != null ? plan.amount : scenario.oneTimeAmount);
+  var oneTimeMonthKey = plan.monthKey || scenario.oneTimeMonthKey || '';
+  var afterArrival = plan.afterBonusArrival === true ||
+    scenario.oneTimeAfterBonusArrival === true;
+  var extraChoiceForecast = scenario.extraChoiceForecast || null;
+  var currentlySafe = extraChoiceForecast
+    ? extraChoiceForecast.currentlySafe === true
+    : key !== 'expected_bonuses';
+  var currentlySafeAmount = extraChoiceForecast && extraChoiceForecast.currentlySafeAmount != null
+    ? debtPayoffBonusPlanRound_(extraChoiceForecast.currentlySafeAmount)
+    : 0;
+  var bonusFundsThisMonth = key === 'expected_bonuses' &&
+    currentlySafe === true &&
+    currentlySafeAmount > 0.005 &&
+    afterArrival === true &&
+    !!oneTimeMonthKey &&
+    !!asOfMonthKey &&
+    oneTimeMonthKey === asOfMonthKey;
+  var thisMonthAmount = bonusFundsThisMonth ? currentlySafeAmount : recurringExtra;
+  var spendsFutureBonusThisMonth = key === 'expected_bonuses' &&
+    oneTimeAmount > 0.005 &&
+    !!oneTimeMonthKey &&
+    !!asOfMonthKey &&
+    oneTimeMonthKey > asOfMonthKey &&
+    Math.abs(thisMonthAmount - oneTimeAmount) < 0.005;
+  return {
+    selectedScenarioKey: key,
+    selectedScenarioLabel: scenario.label || (key === 'expected_bonuses'
+      ? 'With saved bonuses included as income'
+      : 'No bonus accounted for'),
+    choiceLabel: debtPayoffBonusScenarioChoiceLabel_(key),
+    selectedIsDefault: key === 'base',
+    selectedIsConditional: key === 'expected_bonuses',
+    selectedAutomatic: false,
+    advisory: true,
+    recurringExtra: recurringExtra,
+    oneTimeAmount: oneTimeAmount,
+    oneTimeMonthKey: oneTimeMonthKey,
+    thisMonthAmount: thisMonthAmount,
+    currentlySafe: currentlySafe,
+    currentlySafeAmount: currentlySafeAmount,
+    extraIsFuture: extraChoiceForecast ? extraChoiceForecast.extraIsFuture === true : false,
+    dependsOnLaterBonuses: extraChoiceForecast
+      ? extraChoiceForecast.dependsOnLaterBonuses === true
+      : false,
+    laterBonusEvents: extraChoiceForecast && extraChoiceForecast.laterBonusEvents
+      ? extraChoiceForecast.laterBonusEvents
+      : [],
+    actionWithholdReason: extraChoiceForecast && extraChoiceForecast.actionWithholdReason
+      ? extraChoiceForecast.actionWithholdReason
+      : '',
+    spendsFutureBonusThisMonth: spendsFutureBonusThisMonth === true,
+    afterBonusArrival: afterArrival,
+    asOfMonthKey: asOfMonthKey,
+    targetDebt: plan.targetDebt || '',
+    targetStatus: plan.targetStatus || '',
+    strategyKey: plan.strategyKey || '',
+    strategyTitle: plan.strategyTitle || '',
+    payoffMonthKey: plan.payoffMonthKey || '',
+    minOnlyPayoffMonthKey: plan.minOnlyPayoffMonthKey || '',
+    bonusCountedAs: plan.bonusCountedAs ||
+      (key === 'expected_bonuses' ? 'income' : 'none'),
+    bonusEventsUsedAsLeftover: plan.bonusEventsUsedAsLeftover === true,
+    reserveHolds: scenario.reserveHolds === true,
+    withholdReason: plan.withholdReason || '',
+    withholdCode: plan.withholdCode || '',
+    inflowsByMonth: key === 'expected_bonuses'
+      ? (scenario.inflowsByMonth || {})
+      : {},
+    extraChoiceForecast: extraChoiceForecast
+  };
+}
+
+function renderDebtPayoffBonusPlanBonusDatesHtml_(analysis) {
+  var events = (analysis && analysis.bonusEvents) || [];
+  if (!events.length) return '';
+  var parts = ['<ul class="debt-payoff-bonus-plan-card-dates">'];
+  events.forEach(function(row) {
+    if (!row) return;
+    var amount = row.amount == null || !isFinite(Number(row.amount))
+      ? '—'
+      : (typeof fmtCurrency === 'function' ? fmtCurrency(row.amount) : String(row.amount));
+    parts.push('<li>' + escapeHtml(row.name || 'Scheduled bonus') +
+      (row.monthKey ? ' in ' + escapeHtml(String(row.monthKey)) : '') +
+      ': ' + escapeHtml(amount) + '.</li>');
+  });
+  parts.push('</ul>');
+  return parts.join('');
+}
+
+function renderDebtPayoffBonusPlanCardHtml_(options) {
+  options = options || {};
+  var selected = options.selected === true;
+  var parts = [];
+  parts.push('<label class="debt-payoff-bonus-plan-card' +
+    (selected ? ' is-selected' : '') + '">');
+  parts.push('<input class="cc-sr-only" type="radio" name="debt_payoff_bonus_plan" value="' +
+    escapeHtml(options.value) + '"' +
+    (selected ? ' checked' : '') + '>');
+  if (selected) {
+    parts.push('<span class="debt-payoff-bonus-plan-card-badge">' +
+      '<span class="debt-payoff-bonus-plan-card-check" aria-hidden="true">✓</span> ' +
+      'Selected plan</span>');
+  }
+  parts.push('<span class="debt-payoff-bonus-plan-card-title">' +
+    escapeHtml(options.title) + '</span>');
+  parts.push('<span class="debt-payoff-bonus-plan-card-subtitle">' +
+    escapeHtml(options.subtitle) + '</span>');
+  if (options.datesHtml) parts.push(options.datesHtml);
+  parts.push('</label>');
+  return parts.join('');
+}
+
+function renderDebtPayoffBonusPlanSelectorHtml_(analysis, selectedKey) {
+  var key = debtPayoffNormalizeBonusScenarioKey_(selectedKey);
+  var cardTitle = debtPayoffBonusScenarioCardTitle_(key);
+  var parts = [];
+  parts.push('<fieldset class="debt-payoff-bonus-plan-selector">');
+  parts.push('<legend>Choose a plan</legend>');
+  parts.push('<div class="debt-payoff-bonus-plan-options" role="radiogroup" aria-label="Choose a plan">');
+  parts.push(renderDebtPayoffBonusPlanCardHtml_({
+    value: 'base',
+    title: 'No bonus',
+    subtitle: 'Conservative plan. Excludes scheduled bonuses.',
+    selected: key === 'base'
+  }));
+  parts.push(renderDebtPayoffBonusPlanCardHtml_({
+    value: 'expected_bonuses',
+    title: 'Include scheduled bonuses',
+    subtitle: 'Counts saved bonuses in their scheduled months. Conditional on receiving them.',
+    datesHtml: renderDebtPayoffBonusPlanBonusDatesHtml_(analysis),
+    selected: key === 'expected_bonuses'
+  }));
+  parts.push('</div>');
+  parts.push('<p class="debt-payoff-plan-selected" role="status" aria-live="polite">');
+  parts.push('<strong class="debt-payoff-plan-selected-name">Recommendations below use: ' +
+    escapeHtml(cardTitle) + '</strong>');
+  parts.push('<span class="debt-payoff-plan-selected-note">Recommendations are advisory. No payment is made automatically.');
+  if (key === 'expected_bonuses') {
+    parts.push(' Results that depend on a bonus are conditional on it arriving as scheduled.');
+  }
+  parts.push('</span></p>');
+  parts.push('</fieldset>');
+  return parts.join('');
+}
+
+function renderDebtPayoffScenarioMonthsTableHtml_(months, caption) {
+  months = months || [];
+  if (!months.length) return '';
+  function money(amount) {
+    if (amount == null || !isFinite(Number(amount))) return '—';
+    return typeof fmtCurrency === 'function' ? fmtCurrency(amount) : String(amount);
+  }
+  var parts = [];
+  parts.push('<table class="debt-payoff-estimate-breakdown">');
+  parts.push('<caption>' + escapeHtml(caption) + '</caption>');
+  parts.push('<thead><tr>');
+  parts.push('<th scope="col">Month</th>');
+  parts.push('<th scope="col" class="debt-payoff-num">Bonus income this month</th>');
+  parts.push('<th scope="col" class="debt-payoff-num">Ending cash</th>');
+  parts.push('<th scope="col" class="debt-payoff-num">Above reserve</th>');
+  parts.push('</tr></thead><tbody>');
+  months.forEach(function(row) {
+    if (!row || !row.monthKey) return;
+    parts.push('<tr><th scope="row">' + escapeHtml(String(row.monthKey)) + '</th>');
+    parts.push('<td class="debt-payoff-num">' + money(row.inflow) + '</td>');
+    parts.push('<td class="debt-payoff-num">' + money(row.endingCash) + '</td>');
+    parts.push('<td class="debt-payoff-num">' + money(row.remainingAboveReserve) + '</td></tr>');
+  });
+  parts.push('</tbody></table>');
+  return parts.join('');
+}
+
+function renderDebtPayoffReserveCushionText_(amount, money) {
+  if (amount == null || !isFinite(Number(amount))) return '—';
+  if (Number(amount) < -0.005) {
+    return money(Math.abs(amount)) + ' below the protected reserve floor';
+  }
+  return money(amount) + ' above the protected reserve floor';
+}
+
+function renderDebtPayoffExtraChoiceLowestHtml_(forecast, money) {
+  if (!forecast || forecast.lowestEndingCash == null || !forecast.lowestEndingCashMonthKey) {
+    return '';
+  }
+  var floor = forecast.protectedReserveFloor;
+  return '<p class="debt-payoff-extra-choice-lowest">Lowest projected month-end cash: <strong>' +
+    money(forecast.lowestEndingCash) + '</strong> in ' +
+    escapeHtml(String(forecast.lowestEndingCashMonthKey)) +
+    '. Protected reserve floor: ' + money(floor) +
+    '. ' + renderDebtPayoffReserveCushionText_(forecast.remainingAboveReserveAtLowest, money) +
+    '.</p>';
+}
+
+function renderDebtPayoffExtraChoiceForecastHtml_(selected, analysis) {
+  if (!selected) return '';
+  var scenario = selected.selectedScenarioKey === 'expected_bonuses'
+    ? ((analysis && analysis.expectedIncome) || {})
+    : ((analysis && analysis.base) || {});
+  var forecast = selected.extraChoiceForecast || scenario.extraChoiceForecast;
+  if (!forecast || !(forecast.months && forecast.months.length)) return '';
+  function money(amount) {
+    if (amount == null || !isFinite(Number(amount))) return '—';
+    return typeof fmtCurrency === 'function' ? fmtCurrency(amount) : String(amount);
+  }
+  var later = forecast.laterBonusMissingForecast;
+  var laterEvents = forecast.laterBonusEvents || selected.laterBonusEvents || [];
+  var parts = [];
+  parts.push('<div class="debt-payoff-forecast-if-extra">');
+  parts.push(renderDebtPayoffScenarioMonthsTableHtml_(
+    forecast.months, 'If you choose this extra'));
+  parts.push(renderDebtPayoffExtraChoiceLowestHtml_(forecast, money));
+  if (forecast.appliesExtra === true) {
+    parts.push('<p class="muted debt-payoff-expected-note">This comparison applies the displayed extra of ' +
+      money(forecast.extraAmount) +
+      (forecast.extraMonthKey ? ' in ' + escapeHtml(String(forecast.extraMonthKey)) : '') +
+      ' if scheduled bonuses arrive as shown. Later months use the existing debt payoff plan for the resulting debt balance, interest, and any minimum payments that change afterward. It is not an amount allocated or paid directly from a bonus. Scheduled bonuses remain ordinary income counted once in their scheduled months. Advisory. Not automatic.</p>');
+  } else {
+    parts.push('<p class="muted debt-payoff-expected-note">No extra payment is recommended in this plan, so this forecast matches the plan before any extra. Advisory. Not automatic.</p>');
+  }
+  if (forecast.appliesExtra === true && laterEvents.length && later && later.months && later.months.length) {
+    parts.push('<div class="debt-payoff-forecast-later-bonus-missing">');
+    parts.push(renderDebtPayoffScenarioMonthsTableHtml_(
+      later.months,
+      'If you choose this extra and a later bonus is missing or delayed'));
+    parts.push(renderDebtPayoffExtraChoiceLowestHtml_(later, money));
+    if (forecast.laterBonusSafetyHolds !== true) {
+      parts.push('<p class="debt-payoff-extra-choice-unsafe">Not currently safe. At least one month falls below the protected reserve floor if a later bonus is missing or delayed. This extra is not an amount currently safe to commit.</p>');
+    }
+    parts.push('<p class="muted debt-payoff-expected-note">This conservative check keeps the extra-month bonus and drops later bonuses. A future bonus is not treated as cash before it arrives. Missing later bonuses were not treated as $0.</p>');
+    parts.push('</div>');
+  }
+  parts.push('</div>');
+  return parts.join('');
+}
+
+function renderDebtPayoffSelectedScenarioForecastHtml_(analysis, selected) {
+  if (!analysis || !selected) return '';
+  var scenario = selected.selectedScenarioKey === 'expected_bonuses'
+    ? (analysis.expectedIncome || {})
+    : (analysis.base || {});
+  var months = scenario.months || [];
+  if (!months.length) return '';
+  var parts = [];
+  parts.push('<div class="debt-payoff-forecast-before-extra">');
+  parts.push(renderDebtPayoffScenarioMonthsTableHtml_(
+    months, 'Cash and reserve forecast before the extra'));
+  if (selected.selectedScenarioKey === 'expected_bonuses') {
+    parts.push('<p class="muted debt-payoff-expected-note">Bonus income is added only in its scheduled month and is counted once. A future bonus is not cash before it arrives. Conditional on arriving as scheduled. Recurring paycheck and rent are already in the ending-cash walk; this column is bonus inflows only. This table is before the displayed extra payment.</p>');
+  }
+  parts.push('</div>');
+  parts.push(renderDebtPayoffExtraChoiceForecastHtml_(selected, analysis));
+  return parts.join('');
+}
+
+function debtPayoffSelectedScenarioMonth3_(analysis, selected) {
+  if (!analysis || !selected) return null;
+  var scenario = selected.selectedScenarioKey === 'expected_bonuses'
+    ? (analysis.expectedIncome || {})
+    : (analysis.base || {});
+  var month3 = (scenario.months || [])[2] || null;
+  if (!month3) return null;
+  var floor = scenario.protectedReserveFloor != null
+    ? scenario.protectedReserveFloor
+    : analysis.protectedReserveFloor;
+  return {
+    monthKey: month3.monthKey || '',
+    endingCash: month3.endingCash,
+    remainingAboveReserve: month3.remainingAboveReserve,
+    inflow: month3.inflow,
+    protectedReserveFloor: floor
+  };
+}
+
+function overlayDebtPayoffSelectedScenarioForecastSummary_(supported, rec) {
+  var analysis = (rec && rec.bonusIncomeScenario) ||
+    (supported && supported.bonusIncomeScenario) ||
+    null;
+  var selected = rec && rec.bonusPlanSelection;
+  var month3 = debtPayoffSelectedScenarioMonth3_(analysis, selected);
+  if (!month3) return supported;
+  var safety = Object.assign({}, (supported && supported.cashSafety) || {});
+  safety.endingCashAtZeroExtra = month3.endingCash;
+  safety.remainingAboveReserve = month3.remainingAboveReserve;
+  if (month3.protectedReserveFloor != null) {
+    safety.protectedReserveFloor = month3.protectedReserveFloor;
+  }
+  safety.selectedScenarioSummary = true;
+  safety.selectedScenarioMonthKey = month3.monthKey;
+  if (safety.reconciliation) {
+    safety.reconciliation = Object.assign({}, safety.reconciliation, {
+      endingCash: month3.endingCash,
+      remainingAboveReserve: month3.remainingAboveReserve,
+      protectedReserveFloor: month3.protectedReserveFloor != null
+        ? month3.protectedReserveFloor
+        : safety.reconciliation.protectedReserveFloor
+    });
+  }
+  return Object.assign({}, supported || {}, { cashSafety: safety });
+}
+
+function renderDebtPayoffSelectedScenarioPlanHtml_(selected, analysis) {
+  if (!selected || !analysis) return '';
+  var parts = [];
+  function money(amount) {
+    if (amount == null || !isFinite(Number(amount))) return '—';
+    return typeof fmtCurrency === 'function' ? fmtCurrency(amount) : String(amount);
+  }
+  parts.push('<section class="debt-payoff-selected-plan" aria-label="Selected plan results">');
+  parts.push('<ul class="debt-payoff-why-plan-facts">');
+  parts.push('<li>This-month extra: <strong>' + money(selected.thisMonthAmount) + '</strong></li>');
+  parts.push('<li>Currently safe to act on now: <strong>' +
+    money(selected.currentlySafeAmount) + '</strong>');
+  if (selected.selectedScenarioKey === 'expected_bonuses' &&
+      selected.currentlySafe !== true &&
+      Number(selected.oneTimeAmount) > 0.005) {
+    parts.push(' — not an amount currently safe to commit. Conditional projections stay separate from this figure.');
+  }
+  parts.push('.</li>');
+  parts.push('<li>Sustainable recurring extra (recurring income and commitments only): <strong>' +
+    money(selected.recurringExtra) + '</strong></li>');
+  if (Number(selected.oneTimeAmount) > 0.005 && selected.oneTimeMonthKey) {
+    parts.push('<li>One-time extra: <strong>' + money(selected.oneTimeAmount) +
+      '</strong> in ' + escapeHtml(String(selected.oneTimeMonthKey)));
+    if (selected.selectedIsConditional) {
+      parts.push(' — not extra recommended this month. Calculated by the selected cash-flow and reserve plan after scheduled bonuses are counted once as income. It is not an amount allocated or paid directly from the bonus. Conditional on bonuses arriving as scheduled. Not treated as cash before ' +
+        escapeHtml(String(selected.oneTimeMonthKey)));
+    }
+    parts.push('.</li>');
+  } else {
+    parts.push('<li>One-time extra: <strong>' + money(0) + '</strong></li>');
+  }
+  var laterEvents = selected.laterBonusEvents || [];
+  if (laterEvents.length) {
+    parts.push('<li>Later bonuses this extra depends on in the comparison: ');
+    parts.push(laterEvents.map(function(ev) {
+      return escapeHtml(ev.name || 'A later bonus') +
+        (ev.monthKey ? ' in ' + escapeHtml(String(ev.monthKey)) : '') +
+        (ev.amount != null && isFinite(Number(ev.amount))
+          ? ': ' + money(ev.amount)
+          : '');
+    }).join('; '));
+    if (selected.dependsOnLaterBonuses === true) {
+      parts.push('. The extra is safe only if those bonuses arrive. Do not commit it now.');
+    }
+    parts.push('.</li>');
+  }
+  if (selected.actionWithholdReason) {
+    parts.push('<li>' + escapeHtml(String(selected.actionWithholdReason)) + '</li>');
+  }
+  if (selected.targetStatus === 'READY' && selected.targetDebt) {
+    parts.push('<li>Payoff strategy: ' +
+      escapeHtml(String(selected.strategyTitle || selected.strategyKey || 'the existing payoff plan')) +
+      ' first to ' + escapeHtml(String(selected.targetDebt)) +
+      '. Estimated payoff of that debt: ' +
+      escapeHtml(selected.payoffMonthKey
+        ? String(selected.payoffMonthKey)
+        : 'not within the forecast horizon') +
+      (selected.minOnlyPayoffMonthKey
+        ? ' (no extra: ' + escapeHtml(String(selected.minOnlyPayoffMonthKey)) + ')'
+        : '') +
+      '.</li>');
+  } else if (selected.withholdReason && selected.targetStatus === 'WITHHELD') {
+    parts.push('<li>' + escapeHtml(String(selected.withholdReason)) + '</li>');
+  }
+  parts.push('<li>Reserve forecast: ' +
+    escapeHtml(selected.reserveHolds === true
+      ? 'Holds through the horizon'
+      : 'A later month would fall short') +
+    '.</li>');
+  var month3 = debtPayoffSelectedScenarioMonth3_(analysis, selected);
+  if (month3 && month3.monthKey) {
+    parts.push('<li>After three months (' + escapeHtml(String(month3.monthKey)) +
+      '): ending cash <strong>' + money(month3.endingCash) +
+      '</strong>, ' + money(month3.remainingAboveReserve) +
+      ' above the protected month-end floor.</li>');
+  }
+  parts.push('</ul>');
+  if (selected.selectedScenarioKey === 'expected_bonuses' &&
+      Number(selected.oneTimeAmount) > 0.005 && selected.oneTimeMonthKey &&
+      selected.spendsFutureBonusThisMonth !== true &&
+      !(selected.oneTimeMonthKey === selected.asOfMonthKey)) {
+    parts.push('<p class="muted debt-payoff-expected-note">If saved bonuses arrive as scheduled, the selected cash-flow and reserve plan supports a one-time extra of ' +
+      money(selected.oneTimeAmount) + ' in ' +
+      escapeHtml(String(selected.oneTimeMonthKey)));
+    if (selected.targetStatus === 'READY' && selected.targetDebt) {
+      parts.push(' using ' +
+        escapeHtml(String(selected.strategyTitle || selected.strategyKey || 'the existing payoff plan')) +
+        ' first to ' + escapeHtml(String(selected.targetDebt)));
+    }
+    parts.push('. That amount is calculated by the full selected plan after known obligations and the protected reserve, with scheduled bonuses counted once as income. It is not an amount allocated or paid directly from the bonus. This is not extra recommended this month. Conditional. Not treated as cash before ' +
+      escapeHtml(String(selected.oneTimeMonthKey)) +
+      '. Not automatic.</p>');
+  }
+  parts.push(renderDebtPayoffSelectedScenarioForecastHtml_(analysis, selected));
+  parts.push('</section>');
+  return parts.join('');
+}
+
+function bindDebtPayoffBonusPlanSelector_() {
+  var wrap = document.getElementById('debt_payoff_recommendation');
+  if (!wrap || !wrap.querySelectorAll) return;
+  var radios = wrap.querySelectorAll('input[name="debt_payoff_bonus_plan"]');
+  var i;
+  for (i = 0; i < radios.length; i++) {
+    radios[i].onchange = function() {
+      debtPayoffApplyBonusPlanSelection_(this.value);
+    };
+  }
+}
+
+function renderDebtPayoffBonusScenarioHtml_(analysis, selectedKey) {
+  if (!analysis) return '';
+  var parts = [];
+  var key = debtPayoffNormalizeBonusScenarioKey_(
+    selectedKey != null ? selectedKey : analysis.selectedScenarioKey);
+  var selected = debtPayoffBonusScenarioSelectedPlan_(analysis, key);
+  var base = analysis.base || {};
+  var expected = analysis.expectedIncome || {};
+  var basePlan = base.payoffPlan || {};
+  var expectedPlan = expected.payoffPlan ||
+    analysis.expectedConditionalRecommendation || {};
+  function money(amount) {
+    if (amount == null || !isFinite(Number(amount))) return '—';
+    return typeof fmtCurrency === 'function' ? fmtCurrency(amount) : String(amount);
+  }
+  function breachLabel(row) {
+    if (row && row.breachMonthKey) {
+      return String(row.breachMonthKey) +
+        (row.breachObligation ? ' (' + String(row.breachObligation) + ')' : '');
+    }
+    return 'None in this horizon';
+  }
+  function extraLine(row, plan) {
+    var amount = plan && plan.amount != null ? plan.amount : row.oneTimeAmount;
+    var monthKey = (plan && plan.monthKey) || row.oneTimeMonthKey || '';
+    if (!(Number(amount) > 0.005)) {
+      return '<p>Month-specific extra payment: <strong>' + money(0) + '</strong></p>';
+    }
+    return '<p>Month-specific extra payment' +
+      (monthKey ? ' (' + escapeHtml(String(monthKey)) + ')' : '') +
+      ': <strong>' + money(amount) + '</strong></p>';
+  }
+  function targetLine(plan) {
+    if (!plan) return '';
+    if (plan.targetStatus === 'READY' && plan.targetDebt) {
+      return '<p>Existing payoff plan target: ' +
+        escapeHtml(String(plan.strategyTitle || plan.strategyKey || 'Existing plan')) +
+        ' would apply extra first to ' +
+        escapeHtml(String(plan.targetDebt)) +
+        '. Estimated payoff of that debt: ' +
+        escapeHtml(plan.payoffMonthKey
+          ? String(plan.payoffMonthKey)
+          : 'not within the forecast horizon') +
+        (plan.minOnlyPayoffMonthKey
+          ? ' (no extra: ' + escapeHtml(String(plan.minOnlyPayoffMonthKey)) + ')'
+          : '') +
+        '.</p>';
+    }
+    if (plan.withholdReason) {
+      return '<p class="muted debt-payoff-expected-note">' +
+        escapeHtml(String(plan.withholdReason)) + '</p>';
+    }
+    return '';
+  }
+  var baseLabel = 'No bonus';
+  var expectedLabel = 'Include scheduled bonuses as income';
+  parts.push('<section class="debt-payoff-bonus-scenario" aria-label="Compare scenarios">');
+  parts.push('<div class="debt-payoff-overall-head">Compare scenarios</div>');
+  parts.push('<p class="muted">Both scenarios use the same ' +
+    escapeHtml(String(analysis.horizonMonths || 12)) +
+    '-month forecast, the same protected reserve' +
+    (analysis.protectedReserveFloor != null
+      ? ' (' + money(analysis.protectedReserveFloor) + ')'
+      : '') +
+    ', the same obligations, and the same payoff plan. They are not combined. Bonus cash is counted once as income. Sustainable recurring extra uses recurring income and commitments only. No payment is made automatically.</p>');
+  parts.push('<div class="debt-payoff-one-time-compare">');
+  parts.push('<div class="debt-payoff-one-time-compare-item">');
+  parts.push('<p><strong>' + escapeHtml(baseLabel) + '</strong></p>');
+  parts.push('<p class="muted">Optional Cisco bonuses excluded. ' +
+    (key === 'base'
+      ? 'Selected for the displayed plan. Default.'
+      : 'Not selected for the displayed plan.') +
+    ' Not automatic.</p>');
+  parts.push('<p>Reserve outcome: ' +
+    escapeHtml(base.reserveHolds === true ? 'Holds through the horizon' : ('Breach ' + breachLabel(base))) +
+    '.</p>');
+  parts.push(extraLine(base, basePlan));
+  parts.push(targetLine(basePlan));
+  parts.push('<p>Sustainable recurring extra (recurring income and commitments only): <strong>' +
+    money(base.recurringExtra) + '</strong></p>');
+  parts.push('</div>');
+  parts.push('<div class="debt-payoff-one-time-compare-item">');
+  parts.push('<p><strong>' + escapeHtml(expectedLabel) + '</strong></p>');
+  parts.push('<p class="muted debt-payoff-expected-note">Assumes each saved bonus arrives in its scheduled month as income. Conditional. Not automatic. ' +
+    (key === 'expected_bonuses'
+      ? 'Selected for the displayed plan.'
+      : 'Not selected for the displayed plan.') +
+    '</p>');
+  parts.push('<p>Reserve outcome: ' +
+    escapeHtml(expected.reserveHolds === true ? 'Holds through the horizon' : ('Breach ' + breachLabel(expected))) +
+    '.</p>');
+  parts.push(extraLine(expected, expectedPlan));
+  parts.push(targetLine(expectedPlan));
+  parts.push('<p>Sustainable recurring extra (recurring income and commitments only): <strong>' +
+    money(expected.recurringExtra) + '</strong></p>');
+  parts.push('</div>');
+  parts.push('</div>');
+  var baseMonths = base.months || [];
+  var expectedMonths = expected.months || [];
+  var monthKeys = [];
+  baseMonths.concat(expectedMonths).forEach(function(row) {
+    if (row && row.monthKey && monthKeys.indexOf(row.monthKey) === -1) {
+      monthKeys.push(row.monthKey);
+    }
+  });
+  if (monthKeys.length) {
+    var expectedByMonth = {};
+    expectedMonths.forEach(function(row) {
+      if (row && row.monthKey) expectedByMonth[row.monthKey] = row;
+    });
+    var baseByMonth = {};
+    baseMonths.forEach(function(row) {
+      if (row && row.monthKey) baseByMonth[row.monthKey] = row;
+    });
+    parts.push('<table class="debt-payoff-estimate-breakdown">');
+    parts.push('<caption>Reserve balance over the same ' +
+      escapeHtml(String(analysis.horizonMonths || monthKeys.length)) +
+      '-month forecast</caption>');
+    parts.push('<thead><tr>');
+    parts.push('<th scope="col">Month</th>');
+    parts.push('<th scope="col" class="debt-payoff-num">No bonus ending cash</th>');
+    parts.push('<th scope="col" class="debt-payoff-num">No bonus above reserve</th>');
+    parts.push('<th scope="col" class="debt-payoff-num">With bonuses ending cash</th>');
+    parts.push('<th scope="col" class="debt-payoff-num">With bonuses above reserve</th>');
+    parts.push('</tr></thead><tbody>');
+    monthKeys.forEach(function(key) {
+      var baseRow = baseByMonth[key] || {};
+      var expectedRow = expectedByMonth[key] || {};
+      parts.push('<tr><th scope="row">' + escapeHtml(key) + '</th>');
+      parts.push('<td class="debt-payoff-num">' + money(baseRow.endingCash) + '</td>');
+      parts.push('<td class="debt-payoff-num">' + money(baseRow.remainingAboveReserve) + '</td>');
+      parts.push('<td class="debt-payoff-num">' + money(expectedRow.endingCash) + '</td>');
+      parts.push('<td class="debt-payoff-num">' + money(expectedRow.remainingAboveReserve) + '</td></tr>');
+    });
+    parts.push('</tbody></table>');
+  }
+  if (analysis.bonusEvents && analysis.bonusEvents.length) {
+    parts.push('<p><strong>Scheduled bonuses counted once as income</strong></p><ul>');
+    analysis.bonusEvents.forEach(function(row) {
+      parts.push('<li>' + escapeHtml(row.name || 'Cisco bonus') +
+        (row.monthKey ? ' in ' + escapeHtml(row.monthKey) : '') +
+        ': ' + money(row.amount) + '.</li>');
+    });
+    parts.push('</ul>');
+  }
+  if (analysis.withheld && analysis.withheld.length) {
+    parts.push('<p><strong>Not treated as confirmed bonus income</strong></p><ul>');
+    analysis.withheld.forEach(function(row) {
+      parts.push('<li>' + escapeHtml(row.reason || row.code || 'Bonus amount or date unknown') + '</li>');
+    });
+    parts.push('</ul>');
+  }
+  parts.push('<p><strong>Currently selected in Your plan: ' +
+    escapeHtml(selected.choiceLabel || debtPayoffBonusScenarioChoiceLabel_(key)) +
+    '.</strong> This comparison is not the displayed plan. Recommendations are advisory. No payment is made automatically.</p>');
   parts.push('</section>');
   return parts.join('');
 }
@@ -1335,12 +2008,17 @@ function renderDebtPayoffCashPictureHtml_(rec, supported) {
   parts.push('</p>');
   if (Number(picture.shortfall) > 0.005) {
     parts.push('<p class="debt-payoff-cash-picture-shortfall debt-payoff-tone-deficit">');
-    parts.push('<span class="debt-payoff-cash-picture-label">Modeled planning estimate</span>');
+    parts.push('<span class="debt-payoff-cash-picture-label">Modeled monthly commitments gap</span>');
     parts.push('<span class="debt-payoff-cash-picture-value">' +
       debtPayoffMoneyText_(picture.shortfall) + '</span>');
-    parts.push('<span class="muted">Modeled monthly gap, not actual monthly loss.</span>');
+    parts.push('<span class="muted">Modeled from scheduled bills, debt minimums, and investment floors — not cash loss or bank cash flow.</span>');
     parts.push('</p>');
   }
+  parts.push(renderDebtPayoffBankCashForecastHtml_(
+    (supported && supported.bankCashForecast) ||
+    (rec && rec.protection && rec.protection.bankCashForecast) ||
+    null
+  ));
   parts.push('</div>');
   return parts.join('');
 }
@@ -1449,6 +2127,7 @@ function renderDebtPayoffYourPlanBriefWhy_(rec, supported) {
   if (rec.code === 'FACTS_MISSING' || supported.available !== true) {
     return 'Required facts are missing, so no extra payment is recommended.';
   }
+  var selected = rec.bonusPlanSelection;
   var usable = supported.usableCashAfterBuffers != null
     ? supported.usableCashAfterBuffers
     : (rec.protection && rec.protection.usableCashAfterBuffers);
@@ -1464,6 +2143,17 @@ function renderDebtPayoffYourPlanBriefWhy_(rec, supported) {
   var reserveMet = usable != null && reserve != null &&
     isFinite(Number(usable)) && isFinite(Number(reserve)) &&
     Number(usable) + 0.005 >= Number(reserve);
+  if (selected && selected.selectedScenarioKey === 'expected_bonuses') {
+    if (selected.reserveHolds) {
+      return 'Cash after buffers is ' + usableText +
+        '. With saved bonuses included as income in their scheduled months, the protected reserve of ' +
+        reserveText +
+        ' is met through the forecast. A future bonus is not cash before it arrives.';
+    }
+    return 'Cash after buffers is ' + usableText +
+      '. Even with saved bonuses included as income in their scheduled months, a later required payment would drop cash below the protected reserve of ' +
+      reserveText + '.';
+  }
   if (rec.code === 'RESERVE_PROTECTS' || supported.reserveProtects === true ||
       (usable != null && reserve != null && isFinite(Number(usable)) &&
         isFinite(Number(reserve)) && Number(usable) + 0.005 < Number(reserve))) {
@@ -1496,6 +2186,22 @@ function renderDebtPayoffYourPlanAction_(rec, supported, next, factsMissing) {
   if (factsMissing) {
     return 'A monthly extra cannot be recommended.';
   }
+  var selected = rec && rec.bonusPlanSelection;
+  if (selected && selected.selectedScenarioKey === 'expected_bonuses') {
+    var bonusThisMonth = Number(selected.oneTimeAmount) > 0.005 &&
+      Number(selected.thisMonthAmount) > 0.005 &&
+      Math.abs(Number(selected.thisMonthAmount) - Number(selected.oneTimeAmount)) < 0.005;
+    if (bonusThisMonth) {
+      return 'If this month’s saved bonus arrives as scheduled, pay a one-time extra using ' +
+        (selected.strategyTitle || rec.strategyTitle || 'Avalanche (highest APR first)') +
+        '. Conditional. Not automatic.';
+    }
+    if (rec && rec.state === 'RECOMMENDED') {
+      return 'Pay extra this month using ' +
+        (rec.strategyTitle || 'Avalanche (highest APR first)') + '.';
+    }
+    return 'No extra payment this month.';
+  }
   if (rec && rec.state === 'RECOMMENDED') {
     return 'Pay extra this month using ' +
       (rec.strategyTitle || 'Avalanche (highest APR first)') + '.';
@@ -1517,7 +2223,11 @@ function renderDebtPayoffExpectedIncomeNoteHtml_(rec, supported) {
   var hasIncome = (plan.sources && plan.sources.length) ||
     (plan.datedEvents && plan.datedEvents.length);
   if (!hasIncome) return '';
-  return '<p class="muted debt-payoff-expected-note debt-payoff-footnote">Paycheck, rent, and scheduled bonuses are expected and may change.</p>';
+  var selected = rec && rec.bonusPlanSelection;
+  if (selected && selected.selectedScenarioKey === 'expected_bonuses') {
+    return '<p class="muted debt-payoff-expected-note debt-payoff-footnote">Paycheck, rent, and scheduled bonuses are expected and may change. Bonuses are conditional on arriving as scheduled.</p>';
+  }
+  return '<p class="muted debt-payoff-expected-note debt-payoff-footnote">Paycheck and rent are expected and may change.</p>';
 }
 
 function renderDebtPayoffIncomeDetailsHtml_(rec, supported) {
@@ -1532,6 +2242,18 @@ function renderDebtPayoffIncomeDetailsHtml_(rec, supported) {
   var events = plan.datedEvents || [];
   var withheld = plan.withheld || [];
   if (!sources.length && !events.length && !withheld.length) return '';
+  var selected = rec && rec.bonusPlanSelection;
+  var includeBonuses = !!(selected && selected.selectedScenarioKey === 'expected_bonuses');
+  var includedEvents = [];
+  var excludedBonuses = [];
+  events.forEach(function(row) {
+    var isBonus = !!(row && (row.kind === 'bonus' || /bonus/i.test(String(row.name || ''))));
+    if (isBonus && !includeBonuses) {
+      excludedBonuses.push(row);
+    } else {
+      includedEvents.push(row);
+    }
+  });
   var parts = [];
   parts.push('<details class="debt-payoff-details debt-payoff-nested-details">');
   parts.push('<summary>Income details</summary>');
@@ -1552,15 +2274,33 @@ function renderDebtPayoffIncomeDetailsHtml_(rec, supported) {
     });
     parts.push('</ul>');
   }
-  if (events.length) {
+  if (includedEvents.length) {
     parts.push('<ul>');
-    events.forEach(function(row) {
+    includedEvents.forEach(function(row) {
+      var amount = row.amount == null
+        ? '—'
+        : (typeof fmtCurrency === 'function' ? fmtCurrency(row.amount) : String(row.amount));
+      var isBonus = !!(row && (row.kind === 'bonus' || /bonus/i.test(String(row.name || ''))));
+      parts.push('<li>' + escapeHtml(row.name || 'Income') +
+        (row.monthKey ? ' in ' + escapeHtml(row.monthKey) : '') +
+        ': ' + escapeHtml(amount) +
+        (isBonus && includeBonuses
+          ? ' — included as scheduled one-time income; conditional on arriving as scheduled'
+          : '') +
+        '.</li>');
+    });
+    parts.push('</ul>');
+  }
+  if (excludedBonuses.length) {
+    parts.push('<p>Not included in this plan</p><ul>');
+    excludedBonuses.forEach(function(row) {
       var amount = row.amount == null
         ? '—'
         : (typeof fmtCurrency === 'function' ? fmtCurrency(row.amount) : String(row.amount));
       parts.push('<li>' + escapeHtml(row.name || 'Income') +
         (row.monthKey ? ' in ' + escapeHtml(row.monthKey) : '') +
-        ': ' + escapeHtml(amount) + '.</li>');
+        ': ' + escapeHtml(amount) +
+        ' — saved bonus not added because this plan uses No bonus.</li>');
     });
     parts.push('</ul>');
   }
@@ -1592,6 +2332,14 @@ function renderDebtPayoffWhyThisPlanHtml_(rec, supported) {
   parts.push('<summary>Why this plan?</summary>');
   parts.push('<div class="debt-payoff-details-body">');
   parts.push('<ul class="debt-payoff-why-plan-facts">');
+  var selected = rec.bonusPlanSelection;
+  if (selected && selected.choiceLabel) {
+    parts.push('<li>This plan uses ' + escapeHtml(String(selected.choiceLabel)) +
+      (selected.selectedIsConditional
+        ? '. Bonus-dependent results are conditional on bonuses arriving as scheduled'
+        : '') +
+      '.</li>');
+  }
   parts.push('<li>Usable cash after buffers: ' +
     (usable != null && isFinite(Number(usable))
       ? (typeof fmtCurrency === 'function' ? fmtCurrency(usable) : String(usable))
@@ -1600,7 +2348,11 @@ function renderDebtPayoffWhyThisPlanHtml_(rec, supported) {
   var reserveText = 'unknown';
   if (reserve != null && isFinite(Number(reserve))) {
     reserveText = (typeof fmtCurrency === 'function' ? fmtCurrency(reserve) : String(reserve));
-    if (supported.reserveProtects === true || rec.code === 'RESERVE_PROTECTS' ||
+    if (selected && selected.selectedScenarioKey === 'expected_bonuses') {
+      reserveText += selected.reserveHolds === true
+        ? ' — currently covered through the selected forecast'
+        : ' — a later month would fall short';
+    } else if (supported.reserveProtects === true || rec.code === 'RESERVE_PROTECTS' ||
         (usable != null && isFinite(Number(usable)) && Number(usable) + 0.005 < Number(reserve))) {
       reserveText += ' — still uncovered';
     } else if (supported.futureReserveProtects === true || rec.code === 'FUTURE_RESERVE_BREACH') {
@@ -1609,13 +2361,33 @@ function renderDebtPayoffWhyThisPlanHtml_(rec, supported) {
       reserveText += ' — currently covered';
     }
   }
-  parts.push('<li>Reserve: ' + escapeHtml(reserveText) + '.</li>');
+  parts.push('<li>This Week 90-day reserve: ' + escapeHtml(reserveText) +
+    '. This Week’s kernel includes upcoming expenses and property contingency.</li>');
+  var analysis = rec.bonusIncomeScenario ||
+    (supported && supported.bonusIncomeScenario) ||
+    null;
+  var month3 = debtPayoffSelectedScenarioMonth3_(analysis, selected);
+  var floor = (month3 && month3.protectedReserveFloor != null)
+    ? month3.protectedReserveFloor
+    : ((supported.cashSafety && supported.cashSafety.protectedReserveFloor != null)
+      ? supported.cashSafety.protectedReserveFloor
+      : (rec.protection && rec.protection.protectedReserveFloor));
+  if (floor != null && isFinite(Number(floor))) {
+    var floorText = typeof fmtCurrency === 'function' ? fmtCurrency(floor) : String(floor);
+    var sameAsWeek = reserve != null && isFinite(Number(reserve)) &&
+      Math.abs(Number(reserve) - Number(floor)) <= 0.005;
+    parts.push('<li>Protected month-end floor: ' + escapeHtml(floorText) +
+      (sameAsWeek
+        ? ' (same amount as the This Week 90-day reserve in this snapshot).'
+        : ' (This Week 90-day reserve minus upcoming already counted there, so those expenses are not held twice).') +
+      '</li>');
+  }
   if (surplus != null && isFinite(Number(surplus))) {
     parts.push('<li>Recurring ' +
       (Number(surplus) < -0.005 ? 'gap' : 'surplus') +
       ' before reserve: ' +
       (Number(surplus) < -0.005
-        ? 'see the modeled planning estimate below'
+        ? 'see the modeled monthly commitments gap below'
         : (typeof fmtCurrency === 'function' ? fmtCurrency(surplus) : String(surplus))) +
       '.</li>');
   }
@@ -1625,7 +2397,8 @@ function renderDebtPayoffWhyThisPlanHtml_(rec, supported) {
   }
   parts.push(wrapDebtPayoffDetailsHtml_('Monthly cash picture',
     renderDebtPayoffBreakEvenHtml_(rec, supported)));
-  parts.push(renderDebtPayoffCashSafetySummaryHtml_(supported, rec));
+  parts.push(renderDebtPayoffCashSafetySummaryHtml_(
+    overlayDebtPayoffSelectedScenarioForecastSummary_(supported, rec), rec));
   parts.push('</div></details>');
   return parts.join('');
 }
@@ -1650,7 +2423,9 @@ function debtPayoffHouseholdMetaFromRec_(rec, supported) {
       ? Math.abs(Number(surplus))
       : 0,
     usableCashAfterBuffers: supported.usableCashAfterBuffers,
-    requiredReserveAmount: supported.requiredReserveAmount
+    requiredReserveAmount: supported.requiredReserveAmount,
+    bankCashForecast: supported.bankCashForecast ||
+      (rec.protection && rec.protection.bankCashForecast) || null
   };
 }
 
@@ -1703,7 +2478,8 @@ function loadDebtPayoffHouseholdSection_() {
       reserveBreached: meta.reserveBreached !== false,
       monthlyDeficit: meta.monthlyDeficit,
       usableCashAfterBuffers: meta.usableCashAfterBuffers,
-      requiredReserveAmount: meta.requiredReserveAmount
+      requiredReserveAmount: meta.requiredReserveAmount,
+      bankCashForecast: meta.bankCashForecast || null
     });
 }
 
@@ -1714,7 +2490,15 @@ function renderDebtPayoffMonthlyRecommendation_(rec, supported) {
     wrap.innerHTML = '';
     return;
   }
+  __debtPayoffLastRec_ = rec;
+  __debtPayoffLastSupported_ = supported;
   rec = rec || {};
+  var selectedKey = debtPayoffCurrentBonusScenarioKey_();
+  var analysis = rec.bonusIncomeScenario ||
+    (supported && supported.bonusIncomeScenario) ||
+    null;
+  var selected = debtPayoffBonusScenarioSelectedPlan_(analysis, selectedKey);
+  rec = Object.assign({}, rec, { bonusPlanSelection: selected });
   var next = rec.nextDollar || null;
   var factsMissing = rec.state !== 'RECOMMENDED' && (
     rec.code === 'FACTS_MISSING' || (supported && supported.available !== true));
@@ -1726,9 +2510,11 @@ function renderDebtPayoffMonthlyRecommendation_(rec, supported) {
   var briefWhy = renderDebtPayoffYourPlanBriefWhy_(rec, supported);
   var parts = [];
   parts.push('<article class="debt-payoff-your-plan" aria-label="Your plan">');
+  parts.push(renderDebtPayoffBonusPlanSelectorHtml_(analysis, selectedKey));
   parts.push('<p class="debt-payoff-recommendation-lead"><strong>' +
     escapeHtml(action) + '</strong></p>');
   parts.push('<p class="debt-payoff-recommendation-amount"><strong>' + amountLabel + '</strong></p>');
+  parts.push(renderDebtPayoffSelectedScenarioPlanHtml_(selected, analysis));
   parts.push(renderDebtPayoffAccountAsOfHtml_(rec, supported));
   if (briefWhy) {
     parts.push('<p class="debt-payoff-plan-why">' + escapeHtml(briefWhy) + '</p>');
@@ -1748,13 +2534,17 @@ function renderDebtPayoffMonthlyRecommendation_(rec, supported) {
         '</p>');
     }
   }
-  parts.push(wrapDebtPayoffDetailsHtml_('Keep cash, lump-sum, and recurring extra',
-    renderDebtPayoffKeepLumpRecurringHtml_(
-      rec.keepLumpRecurringComparison ||
-      (supported && supported.keepLumpRecurringComparison) ||
-      null)));
-  parts.push(wrapDebtPayoffDetailsHtml_('One-time extra from cash above reserve',
-    renderDebtPayoffOneTimeAllocationHtml_(oneTime)));
+  if (selected.selectedScenarioKey === 'base') {
+    parts.push(wrapDebtPayoffDetailsHtml_('Keep cash, lump-sum, and recurring extra',
+      renderDebtPayoffKeepLumpRecurringHtml_(
+        rec.keepLumpRecurringComparison ||
+        (supported && supported.keepLumpRecurringComparison) ||
+        null)));
+    parts.push(wrapDebtPayoffDetailsHtml_('One-time extra from cash above reserve',
+      renderDebtPayoffOneTimeAllocationHtml_(oneTime)));
+  }
+  parts.push(wrapDebtPayoffDetailsHtml_('Compare scenarios',
+    renderDebtPayoffBonusScenarioHtml_(analysis, selectedKey)));
   if (!zeroExtra) parts.push(renderDebtPayoffNextDollarDetailsHtml_(next));
   if (rec.state === 'RECOMMENDED' && rec.comparison && rec.comparison.strategies) {
     rec.comparison.recommendedStrategyKey = rec.strategyKey;
@@ -1784,6 +2574,7 @@ function renderDebtPayoffMonthlyRecommendation_(rec, supported) {
     parts.push('</div></details>');
   }
   wrap.innerHTML = parts.join('');
+  bindDebtPayoffBonusPlanSelector_();
   var householdHtml = rec.householdPlan
     ? renderDebtPayoffHouseholdPlanHtml_(rec.householdPlan)
     : renderDebtPayoffHouseholdPlaceholderHtml_(rec, supported);
@@ -2210,7 +3001,8 @@ function runDebtPayoffHouseholdCustomOrder_() {
       targetOrder: order,
       monthlyDeficit: meta.monthlyDeficit,
       usableCashAfterBuffers: meta.usableCashAfterBuffers,
-      requiredReserveAmount: meta.requiredReserveAmount
+      requiredReserveAmount: meta.requiredReserveAmount,
+      bankCashForecast: meta.bankCashForecast || null
     });
 }
 
@@ -2328,7 +3120,7 @@ function renderDebtPayoffSupportedExtraBreakdownHtml_(supported) {
   }
   if (supported.requiredReserveAmount != null &&
       isFinite(Number(supported.requiredReserveAmount))) {
-    parts.push('<tr><th scope="row">Canonical reserve</th><td class="debt-payoff-num">' +
+    parts.push('<tr><th scope="row">This Week 90-day reserve</th><td class="debt-payoff-num">' +
       fmtCurrency(supported.requiredReserveAmount) + '</td></tr>');
   }
   var safety = supported.cashSafety;
@@ -2343,6 +3135,77 @@ function renderDebtPayoffSupportedExtraBreakdownHtml_(supported) {
       fmtCurrency(safety.extraAfterSafety) + '</td></tr>');
   }
   parts.push('</tbody></table>');
+  return parts.join('');
+}
+
+function renderDebtPayoffBankCashForecastHtml_(forecast) {
+  if (!forecast) return '';
+  var parts = [];
+  parts.push('<div class="debt-payoff-bank-cash-forecast">');
+  if (forecast.accurate !== true) {
+    parts.push('<p class="debt-payoff-tone-deficit">');
+    parts.push('<span class="debt-payoff-tone-label">Bank cash forecast incomplete.</span> ');
+    parts.push('This is not confirmed bank cash and is not a basis to spend.');
+    parts.push('</p>');
+  }
+  function money(amount) {
+    return typeof fmtCurrency === 'function'
+      ? fmtCurrency(amount)
+      : debtPayoffMoneyText_(amount);
+  }
+  function listRows(title, rows, amountKey) {
+    rows = rows || [];
+    if (!rows.length) return;
+    parts.push('<p><strong>' + escapeHtml(title) + '</strong></p>');
+    parts.push('<ul>');
+    rows.forEach(function(row) {
+      var amountText = row[amountKey] != null && isFinite(Number(row[amountKey]))
+        ? money(row[amountKey])
+        : '';
+      var detail = row.reason || row.source || '';
+      parts.push('<li>' + escapeHtml(row.name || 'An obligation') +
+        (amountText ? ' — ' + amountText : '') +
+        (detail ? ' (' + escapeHtml(detail) + ')' : '') +
+        '</li>');
+    });
+    parts.push('</ul>');
+  }
+  parts.push('<p class="muted">Card purchases are not cash leaving banks. Planned card cash payments are the saved Debts minimum once per due cycle. Cash Flow history is not a future planned payment.</p>');
+  if (forecast.assumedUpcomingSplit === true) {
+    parts.push('<p class="debt-payoff-bank-cash-forecast-note">');
+    parts.push('<span class="debt-payoff-tone-label">Assumed 50/50 allocation.</span> ');
+    parts.push(escapeHtml(forecast.assumedUpcomingSplitReason ||
+      'Upcoming Cash + Credit Card uses an assumed 50/50 allocation, not confirmed payment data. Forecast impact is conditional on those potential expenses happening.'));
+    parts.push('</p>');
+  }
+  if (forecast.cashPaymentsMonthly > 0.005) {
+    parts.push('<p>Confirmed cash bill payments: ' + money(forecast.cashPaymentsMonthly) + '.</p>');
+  }
+  if (forecast.cardPurchasesMonthly > 0.005) {
+    parts.push('<p>Confirmed card-funded bills (not bank cash outflow): ' +
+      money(forecast.cardPurchasesMonthly) + '.</p>');
+  }
+  if (forecast.observedCardPaymentsMonthly > 0.005) {
+    parts.push('<p>Planned card minimum payments: ' +
+      money(forecast.observedCardPaymentsMonthly) + '.</p>');
+  }
+  listRows('Cash upcoming (bank outflow)', forecast.cashUpcoming, 'amount');
+  listRows('Card-funded upcoming (not a statement payment)', forecast.cardUpcoming, 'amount');
+  listRows('Unconfirmed payment methods', forecast.unconfirmed, 'amount');
+  listRows('Incomplete card cash obligations', (forecast.incomplete || []).map(function(row) {
+    var kind = row.unknown === 'timing' ? 'due date unknown'
+      : row.unknown === 'amount' ? 'payment amount unknown'
+      : row.unknown === 'amount_or_timing' ? 'payment amount or due date unknown'
+      : '';
+    return {
+      name: row.name,
+      amount: row.amount,
+      reason: kind
+        ? (kind + (row.reason ? '. ' + row.reason : ''))
+        : row.reason
+    };
+  }), 'amount');
+  parts.push('</div>');
   return parts.join('');
 }
 
@@ -2373,18 +3236,73 @@ function renderDebtPayoffCashSafetySummaryHtml_(supported, rec) {
     ? 'Reserve breach'
     : '';
   var parts = [];
+  var bankCashForecast = (supported && supported.bankCashForecast) ||
+    (rec && rec.protection && rec.protection.bankCashForecast) ||
+    null;
+  var affectingUnknowns = (safety && safety.affectingUnknowns) ||
+    (bankCashForecast && bankCashForecast.affectingUnknowns) || [];
+  var forecastIncomplete = (safety && safety.incomplete === true) ||
+    (bankCashForecast && bankCashForecast.preventsSafeToSpend === true);
+  var mixedWalk = (safety && safety.bankCashWalkSupported !== true) &&
+    ((safety && safety.mixedCommitmentsWalk === true) ||
+      (safety && safety.unconfirmed === true) ||
+      forecastIncomplete ||
+      (bankCashForecast && bankCashForecast.accurate !== true) ||
+      !!(ending != null));
+  if ((bankCashForecast && bankCashForecast.assumedUpcomingSplit === true) ||
+      (safety && safety.assumedUpcomingSplit === true)) {
+    parts.push('<p class="debt-payoff-bank-cash-forecast-note">');
+    parts.push('<span class="debt-payoff-tone-label">Assumed 50/50 allocation.</span> ');
+    parts.push(escapeHtml((bankCashForecast && bankCashForecast.assumedUpcomingSplitReason) ||
+      'Upcoming Cash + Credit Card uses an assumed 50/50 allocation, not confirmed payment data. These Upcoming projects are potential expenses, so their forecast impact is conditional on the work happening. The 50/50 assumption does not override reserve safeguards.'));
+    parts.push('</p>');
+  }
+  if (forecastIncomplete || mixedWalk) {
+    parts.push('<p class="debt-payoff-tone-deficit debt-payoff-bank-cash-forecast-note">');
+    parts.push('<span class="debt-payoff-tone-label">' +
+      (forecastIncomplete
+        ? 'Bank cash forecast incomplete.'
+        : 'Cash safety unconfirmed.') +
+      '</span> ');
+    parts.push(forecastIncomplete
+      ? 'The minimum-payment bank-cash plan is incomplete. Unknowns were not treated as $0. Mixed commitments cannot set extra or a safe status.'
+      : 'The three-month extra uses the minimum-payment bank-cash plan when it is complete. Mixed commitments cannot set extra or a safe status.');
+    parts.push('</p>');
+    if (affectingUnknowns.length) {
+      parts.push('<ul class="debt-payoff-cash-safety-unknowns">');
+      affectingUnknowns.forEach(function(row) {
+        var kind = row.unknown === 'timing' ? 'due date unknown'
+          : row.unknown === 'amount' ? 'payment amount unknown'
+          : row.unknown === 'payment_method' ? 'cash versus card method unknown'
+          : 'payment amount or due date unknown';
+        parts.push('<li>' + escapeHtml(row.name || 'An obligation') +
+          ' — ' + escapeHtml(kind) + '.</li>');
+      });
+      parts.push('</ul>');
+    }
+  }
   parts.push('<div class="debt-payoff-cash-summary">');
   if (ending != null && isFinite(Number(ending))) {
+    var endingLabel = safety && safety.selectedScenarioSummary === true
+      ? ('Projected cash after three months (selected plan' +
+        (safety.selectedScenarioMonthKey
+          ? ', ' + safety.selectedScenarioMonthKey
+          : '') +
+        ')')
+      : (safety && safety.bankCashWalkSupported === true
+        ? 'Projected cash after three months (minimum-payment plan)'
+        : 'Modeled mixed-commitments walk after three months');
     parts.push('<div class="debt-payoff-cash-summary-item">');
-    parts.push('<span class="debt-payoff-summary-label">Projected cash after three months</span>');
+    parts.push('<span class="debt-payoff-summary-label">' + endingLabel + '</span>');
     parts.push('<span class="debt-payoff-summary-value">' + fmtCurrency(ending) + '</span>');
     parts.push('</div>');
   }
   if (floor != null && isFinite(Number(floor))) {
     parts.push('<div class="debt-payoff-cash-summary-item">');
-    parts.push('<span class="debt-payoff-summary-label">Protected reserve</span>');
+    parts.push('<span class="debt-payoff-summary-label">Protected month-end floor</span>');
     parts.push('<span class="debt-payoff-summary-value">' + fmtCurrency(floor) + '</span>');
     parts.push('</div>');
+    parts.push('<p class="muted debt-payoff-expected-note">The protected month-end floor is This Week’s 90-day reserve minus upcoming already counted there. It is a different measure from the This Week 90-day reserve.</p>');
   }
   if (remainingNum != null) {
     parts.push('<div class="debt-payoff-cash-summary-item' +
@@ -2916,6 +3834,10 @@ function formatDebtPayoffStrategyDate_(row) {
     return 'Not within forecast horizon';
   }
   var date = row.debtFreeMonthKey + ' (month ' + row.debtFreeMonthIndex + ')';
+  if (row.omittedCardSpendFromBalances === true) {
+    return date +
+      ' — conditional estimate; ongoing card-funded spending is not in projected balances';
+  }
   if (row.mortgageDatesAreConditional === true || row.payoffTimingReliable === false) {
     return date + ' — conditional estimate';
   }

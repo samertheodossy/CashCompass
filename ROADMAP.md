@@ -29,9 +29,10 @@ For current validated facts and explicit household policies, CashCompass:
 - compares keeping released payments as cash with rolling only the payment that actually leaves the household budget;
 - shows both interest cost and monthly payment relief as different goals that may favor different orders;
 - produces an explainable month-by-month schedule (target and amount, remaining balances, interest, estimated payoff dates, amounts released, reserve path, assumptions, and blockers);
-- withholds or labels a scenario unsafe if it would breach the protected reserve or depends on missing facts.
+- withholds or labels a scenario unsafe if it would breach the protected reserve or depends on missing facts;
+- does not describe a modeled commitments gap as observed bank cash loss, or a cash forecast as complete or safe to spend from, when payment amount or timing is unknown.
 
-It never executes payments or silently changes financial data. Retirement outlook stays a **later** phase after this household debt plan is reliable.
+It never executes payments or silently changes financial data. Retirement outlook stays a **later** phase after this household debt plan is reliable. **The North Star is not complete** until cash-model items **1–7** below each pass their acceptance criteria and any unresolved data limitation is shown to the user.
 
 ### Already in place — do not rebuild
 
@@ -40,9 +41,9 @@ It never executes payments or silently changes financial data. Retirement outloo
 - ✅ **Debt Overview position** — displays current saved debt balances, APRs, and minimums. Account totals, the payoff chart, and the debt table stay on this page.
 - ✅ **Debt Overview strategy comparison** — basic minimum-only, avalanche (highest APR first), and snowball (smallest balance first) on the existing Debt Overview surface. Committed (`71713c7`) and Central-tested with blank ($0.00), $1,000, and rejected negative input. Hypothetical overlay: it does **not** establish affordability, is **not** an affordable-payment recommendation, and does **not** write to accounts.
 - ✅ **Optional one-time Cisco bonus overlay** on that comparison — committed (`5425be7`) and Central-tested. Mid/End Year bonuses are opt-in scenario cash with explicit month/year; same amounts and dates in every strategy; baseline is minimums plus those events; interest vs baseline is signed (less / more / same). Not recurring monthly income, not the 90-day reserve, and not auto-added to the extra estimate. Later household bonus/RSU/rental scenarios remain later.
-- ✅ **Monthly shortfall explanation and Type-grouped debt minimums** — when recurring commitments exceed income, Debt Overview names the monthly gap and splits debt minimums by saved Type (Credit Cards, HELOC, Loans/Mortgages, Other/Unknown). That Type breakdown has been **runtime-tested in Central**. Missing Type stays Other/Unknown; it is not inferred from the account name.
-- ✅ **Reserve and upcoming-expense safety checks** — the supported extra is reduced or withheld when usable cash, This Week’s canonical reserve, or a later month in the cash-safety window would fall below the protected reserve. Upcoming already in the reserve is not held twice. If no extra is safe, recommend $0.
-- ✅ **Snapshot-aware Debt Overview cash timeline (Slice 4)** — implemented, tested, and Central-checked. Per-account Balance As Of dates and the initial Nov 5, 2026 snapshot are in source. The read-only overlay timeline counts confirmed post-snapshot sale inflows once, shows planned Upcoming outflows, and reuses This Week’s canonical reserve and the existing cash-safety walk. Central validation matched **$0** opening eligible cash, the modeled monthly deficit **$11,066.68**, current November sale cells, and the November/December bridge. **Limitation:** this is a modeled scenario. The deficit is not verified actual monthly loss; the timeline holds it constant. No payment, transfer, or This Week behavior changed. Actual vs modeled reconciliation is remaining slice **4.5**.
+- ✅ **Monthly shortfall explanation and Type-grouped debt minimums** — when recurring commitments exceed income, Debt Overview names the monthly gap and splits debt minimums by saved Type (Credit Cards, HELOC, Loans/Mortgages, Other/Unknown). That Type breakdown has been **runtime-tested in Central**. Missing Type stays Other/Unknown; it is not inferred from the account name. **2026-12-01:** the displayed gap is labeled a **modeled monthly commitments gap**, not cash loss or bank cash flow. The arithmetic is unchanged.
+- ✅ **Reserve and upcoming-expense safety checks** — the supported extra is reduced or withheld when usable cash, This Week’s canonical reserve, or a later month in the cash-safety window would fall below the protected reserve. Upcoming already in the reserve is not held twice. If no extra is safe, recommend $0. **Item 2 minimum-payment bank-cash walk is implemented locally and tested:** mixed commitments cannot set `safe` or extra; extra uses the min-payment bank-cash walk when that plan is complete and reserve holds. Item **5** (This Week 90-day) remains open. See **Cash-model item 2**.
+- ✅ **Snapshot-aware Debt Overview cash timeline (Slice 4)** — implemented, tested, and Central-checked. Per-account Balance As Of dates and the initial Nov 5, 2026 snapshot are in source. The read-only overlay timeline counts confirmed post-snapshot sale inflows once, shows planned Upcoming outflows, and reuses This Week’s canonical reserve and the existing cash-safety walk. Central validation matched **$0** opening eligible cash, the modeled monthly deficit **$11,066.68**, current November sale cells, and the November/December bridge. **Limitation:** this is a modeled scenario. The deficit is not verified actual monthly loss; the timeline holds it constant. No payment, transfer, or This Week behavior changed. Actual vs modeled reconciliation continues in cash-model items **1–7**.
 
 ### Implemented in source — local tests passing; Central end-to-end validation pending
 
@@ -56,35 +57,40 @@ These items are **already implemented**. Local Debt Payoff Strategy, Dashboard U
 
 Also in source, with the same Central-proof status:
 
-- **Supported recurring extra estimate and automatic monthly extra-payoff recommendation** on Debt Overview, including **variable-bill YTD running averages** and a **3-month cash-safety forecast**. Confirmed Cash Flow Recurring / Frequency / Expected Amount income, minus required bills, known debt minimums, investment policy floors, then This Week’s canonical reserve (including upcoming expenses and property contingency). The recurring extra is then reduced or withheld when a later month in that 3-month horizon would fall below the protected reserve after required payments and known Planned upcoming expenses counted once; the shortfall month and obligation are named. Planned upcoming after that window is named as outside this check. Varies bills use January through the latest completed month this year, known spending ÷ completed months; explicit $0 counts; a blank month withholds that bill. Missing facts, including a Planned upcoming date or amount, a $0 extra after protections, or an incomplete household APR/minimum set withhold a recommendation instead of showing three identical $0-extra results. A $0 recurring extra still reports cash remaining above the reserve after the 3-month forecast. A separate one-time extra from cash above the reserve is sized on a 12-month walk of the current recurring surplus and known Planned upcoming expenses, counted once, while preserving the protected reserve floor each month. If the no-lump baseline later falls below that floor, no lump is labeled safe and the shortfall month is named. Optional Cisco bonuses are not assumed. A missing cash APY stays `CASH_YIELD_DATA_REQUIRED` rather than inventing a winner. Unknown values are not treated as $0. When extra cash can be proven, Debt Overview automatically compares avalanche and snowball using that estimate and recommends a strategy in one monthly recommendation section at the top of Debt Overview; the user does not type an amount for that recommendation. Account totals, the payoff chart, and the debt table stay in a collapsed Debt balances and payoff estimates section. Typed extra and Cisco bonuses remain an optional hypothetical scenario. The estimate is not treated as guaranteed affordable and is not a payment. **Needs revalidation:** the displayed $11,066.68 shortfall is this modeled recurring standing-policy gap, not verified actual monthly loss. Remaining slice **4.5** is the actual cash-flow reconciliation. See **Current condition**.
+- **Supported recurring extra estimate and automatic monthly extra-payoff recommendation** on Debt Overview, including **variable-bill YTD running averages** and a **3-month cash-safety forecast**. Confirmed Cash Flow Recurring / Frequency / Expected Amount income, minus required bills, known debt minimums, investment policy floors, then This Week’s canonical reserve (including upcoming expenses and property contingency). The recurring extra is then reduced or withheld when a later month in that 3-month horizon would fall below the protected reserve after required payments and known Planned upcoming expenses counted once; the shortfall month and obligation are named. Planned upcoming after that window is named as outside this check. Varies bills use January through the latest completed month this year, known spending ÷ completed months; explicit $0 counts; a blank month withholds that bill. Missing facts, including a Planned upcoming date or amount, a $0 extra after protections, or an incomplete household APR/minimum set withhold a recommendation instead of showing three identical $0-extra results. A $0 recurring extra still reports cash remaining above the reserve after the 3-month forecast. A separate one-time extra from cash above the reserve is sized on a 12-month walk of the current recurring surplus and known Planned upcoming expenses, counted once, while preserving the protected reserve floor each month. If the no-lump baseline later falls below that floor, no lump is labeled safe and the shortfall month is named. Optional Cisco bonuses are not assumed. A missing cash APY stays `CASH_YIELD_DATA_REQUIRED` rather than inventing a winner. Unknown values are not treated as $0. When extra cash can be proven, Debt Overview automatically compares avalanche and snowball using that estimate and recommends a strategy in one monthly recommendation section at the top of Debt Overview; the user does not type an amount for that recommendation. Account totals, the payoff chart, and the debt table stay in a collapsed Debt balances and payoff estimates section. Typed extra and Cisco bonuses remain an optional hypothetical scenario. The estimate is not treated as guaranteed affordable and is not a payment. **Needs revalidation:** the displayed gap is a modeled monthly commitments gap (Slice 4 Central-checked **$11,066.68**; 2026-12-01 audit reconstruction **$11,008.65**), not verified bank cash loss. Cash-model items **1–7** remain. See **Current condition**.
 - **Next-dollar allocation comparison** — compare eligible uses of the supported amount, or the explicit missing-fact result: high-APR debt payoff, holding cash/reserve, extra mortgage principal, or investing. Show the amount, timing, interest/return assumptions, liquidity effect, and tradeoffs. Do **not** change This Week’s frozen kernel or initiate payments or transfers. The Debt Overview what-if extra field stays optional and is not auto-filled.
-- **Unsaved Debt Overview cash-flow scenarios** — committed (`f8e0ed1`). On the existing optional hypothetical overlay, enter a recurring income increase and/or commitment change. Edits are labeled hypothetical and are not written. The saved monthly baseline still includes standing investment policy floors (weekly × 52 ÷ 12); This Week’s Robinhood pause does not change that baseline. Safe extra is $0 unless both the adjusted recurring cash flow and the reserve forecast support it. One-time bonus income stays out of recurring income and the 90-day reserve. If extra is proven, it is passed into the existing strategy comparison. No bill is marked safe to reduce without explicit user input. RSU/ESPP/rental scenarios remain later. **Needs revalidation:** this overlay still uses the modeled recurring baseline. Do not treat the modeled shortfall as a reconciled actual-cash conclusion; remaining slice **4.5** is the actual cash-flow reconciliation.
+- **Unsaved Debt Overview cash-flow scenarios** — committed (`f8e0ed1`). On the existing optional hypothetical overlay, enter a recurring income increase and/or commitment change. Edits are labeled hypothetical and are not written. The saved monthly baseline still includes standing investment policy floors (weekly × 52 ÷ 12); This Week’s Robinhood pause does not change that baseline. Safe extra is $0 unless both the adjusted recurring cash flow and the reserve forecast support it. One-time bonus income stays out of recurring income and the 90-day reserve. If extra is proven, it is passed into the existing strategy comparison. No bill is marked safe to reduce without explicit user input. RSU/ESPP/rental scenarios remain later. **Needs revalidation:** this overlay still uses the modeled recurring baseline. Do not treat the modeled commitments gap as a reconciled bank-cash conclusion; cash-model items **1–7** remain.
 
 ### Current condition (dated, changeable; not a fully reconciled baseline)
 
-The modeled Debt Overview monthly shortfall is **not** a completed reconciliation against 2026 actual Cash Flow. Recalculate from saved facts on each refresh. Do not schedule $400/month or any other extra until affordability and reserve checks, using classified available cash, support it.
+The modeled Debt Overview monthly shortfall is **not** a completed reconciliation against 2026 actual Cash Flow, and it is **not** verified bank cash loss. Recalculate from saved facts on each refresh. Do not schedule $400/month or any other extra until affordability and reserve checks, using classified available cash **and confirmed bank-cash facts**, support it.
 
-**Modeled Debt Overview baseline (Slice 4 Central-checked 2026-11-18):** recurring income **$22,033.22**; required bills **$4,653.61**; variable bills **$4,387.57**; debt payments **$21,877.05**; standing investment floors **$2,166.67** (Robinhood $500/week × 52 ÷ 12); other investment bill **$15**; displayed monthly shortfall **$11,066.68**. Opening eligible cash after buffers is **$0** on the supplied SYS - Accounts snapshot. Current safe extra remains **$0** under this standing-policy picture. This Week may pause Robinhood for the current week under a cash constraint; that weekly pause does **not** change this monthly baseline. Current payoff strategies remain **conditional scenarios, not affordable actions**. **Limitation:** the $11,066.68 deficit is the modeled recurring standing-policy gap held constant on the timeline; it is not verified actual monthly loss. An earlier displayed $11,128.24 used modeled debt mins $21,938.61.
+**Confirmed finding (Debt Overview cash-model audit, 2026-12-01):** **$11,008.65 is a modeled monthly commitments gap, not verified bank cash loss.** Reconstruction from then-current Bills + Cash Flow + Debts + floors: income **$22,033.22** − household bills **$8,983.15** (required **$4,826.51** + variable YTD **$4,156.64**) − debt minimums **$21,877.05** − investments **$2,181.67** (Robinhood floor **$2,166.67** + Stash **$15**). That household-bills total **includes card-funded bills**. Toyota is excluded as a debt-named bill, not as a guessed merchant. The 3-month cash-safety / reserve walk still uses **debt minimums** as the card cash-out, **not** observed full card payments, and **does not model statement due dates**. Some INPUT - Bills **Payment Source** tags **conflict** with Cash Flow **Flow Source** history (examples: DMV Lexus/BMW, Google Storage, ReadyRefresh). **Similar names are not proof** that a bill belongs to a particular card. Do not infer `Southwest Airlines` → `Credit Card - Southwest`. Prefer existing Cash Flow rows and bill/debt facts over new required user inputs; if amount or due date cannot be established from saved facts, mark that obligation incomplete rather than inventing a field.
 
-**Identified gap vs 2026 Cash Flow (captured 2026-11-11; audit, not a new formula):** the household’s actual Cash Flow is variable and includes positive months, bonuses, a tax refund, and stock-sale proceeds. The 2026 Cash Flow summary shows Jan–Nov net of **−$34,260.67**, plus a December **−$2,922.60** entry, for a displayed total of **−$37,183.27**. December 2026 has not occurred yet, so do **not** describe that full total as realized YTD cash flow. The supplied file shows **Cisco RSU Sale $274,653.43** and **Other Stock Sales $18,608.30** to date; the latter includes a November **$9,895.80** entry that may be the approximately $10,000 sale the user mentioned. An additional approximately **$30,000 Cisco RSU sale is not yet recorded**. Genuine cash inflows, including **settled** stock-sale proceeds, should be considered for debt decisions, but one-time proceeds stay distinct from recurring monthly income. Do **not** assume gross proceeds are settled, net of taxes, or available before that is confirmed.
+**Modeled Debt Overview baseline (Slice 4 Central-checked 2026-11-18):** recurring income **$22,033.22**; required bills **$4,653.61**; variable bills **$4,387.57**; debt payments **$21,877.05**; standing investment floors **$2,166.67** (Robinhood $500/week × 52 ÷ 12); other investment bill **$15**; displayed monthly shortfall **$11,066.68**. Opening eligible cash after buffers is **$0** on the supplied SYS - Accounts snapshot. Current safe extra remains **$0**. This Week may pause Robinhood for the current week under a cash constraint; that weekly pause does **not** change this monthly baseline. Current payoff strategies remain **conditional scenarios, not affordable actions**. An earlier displayed $11,128.24 used modeled debt mins $21,938.61. Recalculate on refresh; do not treat $11,066.68 and $11,008.65 as the same snapshot.
 
-**Open audit question, not a confirmed defect:** determine whether Cash Flow counts both credit-card purchases and later card payments, which could double-count spending. Close this only with a numerical bridge.
+**Identified gap vs 2026 Cash Flow (captured 2026-11-11; audit, not a new formula):** the household’s actual Cash Flow is variable and includes positive months, bonuses, a tax refund, and stock-sale proceeds. The 2026 Cash Flow summary shows Jan–Nov net of **−$34,260.67**, plus a December **−$2,922.60** entry, for a displayed total of **−$37,183.27**. December 2026 has not occurred yet, so do **not** describe that full total as realized YTD cash flow. The supplied file shows **Cisco RSU Sale $274,653.43** and **Other Stock Sales $18,608.30** to date; the latter includes a November **$9,895.80** entry that may be the approximately $10,000 sale the user mentioned. An additional approximately **$30,000 Cisco RSU sale is not yet recorded**. Genuine cash inflows, including **settled** stock-sale proceeds, should be considered for debt decisions, but one-time proceeds stay distinct from recurring monthly income. Do **not** assume gross proceeds are settled, net of taxes, or available before that is confirmed. Do **not** label Cash Flow Summary as actual burn.
+
+**Card purchase vs card payment (closed as a model fact, 2026-12-01; not a silent sheet fix):** the commitments gap counts card-funded bills as household bills **and** counts card **minimums** in debt payments. Observed Cash Flow `Credit Card - *` CASH rows are the cash that left banks and are often **higher** than those minimums. That is mixed commitments, not a proven transaction-level double-count. A numerical merchant→card bridge is **not** available without guessing names; do not close it by inference.
 
 **Conclusions that need revalidation**
 
-- The **$11,066.68** displayed shortfall is the modeled recurring standing-policy gap. It is incomplete as a household cash-available conclusion until remaining slice **4.5** bridges actual inflows, future-dated entries, transfers, lumpy expenses, and any card purchase/payment overlap.
-- **$0 current safe extra** remains the current Debt Overview action under that modeled baseline. Reopen or revise that interpretation if the reconciliation shows available one-time or irregular cash that the recurring model omitted.
+- **$11,008.65** (2026-12-01 reconstruction) and **$11,066.68** (Slice 4 Central-checked) are modeled monthly commitments gaps, not verified bank cash loss. Cash-model items **1–7** must pass before treating either as a household cash-available conclusion.
+- **$0 current extra** remains the Debt Overview action unless existing safety rules support a different action **with confirmed bank-cash data**. Do not raise extra by excluding card purchases from the mixed surplus.
 - The Slice 4 timeline’s earliest extra-payment month is a modeled overlay result, not household advice, and holds the modeled deficit constant.
+- Conflicting Payment Source vs Flow Source tags stay **unconfirmed** until the owner corrects sheet data. This track does not change tags.
 
-### NEXT — Ordered remaining slices
+### NEXT — Ordered remaining slices (North Star cash-model items 1–7)
 
-Work these slices **one at a time** on **existing Debt Overview, Cash Flow, and Rolling Debt Payoff**. Do not start a later slice’s product behavior until the earlier slice’s acceptance criteria pass. Keep frozen This Week / RFP-3 unchanged. Do not initiate payments. Do not recommend a HELOC transfer or change debt ordering until a later approved slice explicitly does so. Keep the existing page, navigation, and payment behavior unless a later approved slice explicitly changes them.
+Work these items **one at a time** on **existing Debt Overview, Cash Flow, and Rolling Debt Payoff**. Do not start a later item’s product behavior until the earlier item’s acceptance criteria pass. Keep frozen This Week / RFP-3 unchanged. Do not initiate payments. Do not recommend a HELOC transfer or change debt ordering until a later approved slice explicitly does so. Keep the existing page, navigation, and payment behavior unless a later approved slice explicitly changes them. Prefer **existing** Cash Flow, Bills, and Debts facts over new required user inputs; if a fact cannot be established, show the forecast incomplete rather than adding a field. UI cleanup and performance work stay **deferred**. Do **not** claim the North Star complete until items **1–7** pass and unresolved data limitations are shown to the user.
 
-**Completed in this track:** remaining slices **1–4** (2026 Cash Flow audit, inflow classification, actual-month back-test, and the snapshot-aware timeline). Next product work is **4.5**, then **5**, then **6**.
+**Completed earlier in this track:** slices **1–4** (2026 Cash Flow audit, inflow classification, actual-month back-test, and the snapshot-aware timeline). Former remaining slices **4.5–6** (actual-vs-modeled reconciliation, keep/lump/recurring compare, Central validation) are **absorbed into cash-model items 1–7** below — not a second sequence.
+
+**First correction in source (2026-12-01, not Central-pushed):** item **1** labeling plus a bank-cash forecast classifier. Item **2** minimum-payment bank-cash walk is implemented locally and tested; mixed commitments cannot set extra or `safe`; extra can be positive only from a complete min-payment bank-cash walk that also passes reserve. Item **5** remains open. No clasp, commit, or sheet-tag change. See **Cash-model item 2**.
 
 **Illustrative extra only:** $400/month toward a Bank of America mortgage (versus $100/week) may be used in examples to show that monthly and weekly extras are not equivalent. It is **not** an agreed target, household budget, or default extra. The recommendation must calculate any affordable amount from saved facts. If none is safe, recommend $0.
 
-**Standing cash-inflow rules for remaining slices 4.5–6**
+**Standing cash-inflow rules for cash-model items 5–7**
 
 - Settled stock-sale proceeds and other irregular cash inflows are **candidate one-time funds** for debt payoff after any explicitly held-back amount and reserve protections. Unconfirmed gross proceeds are not treated as settled or available.
 - Keep those inflows **separate from sustainable recurring monthly income**. Do not inflate the recurring baseline with asset liquidation.
@@ -93,7 +99,7 @@ Work these slices **one at a time** on **existing Debt Overview, Cash Flow, and 
 
 #### 1. Reconcile 2026 actual Cash Flow against the Debt Overview baseline — complete
 
-**Status.** Complete as a read-only audit. Findings remain in **Current condition**. The credit-card purchase/payment overlap stays open for remaining slice **4.5**.
+**Status.** Complete as a read-only audit. Findings remain in **Current condition**. The credit-card purchase vs payment mix is now a confirmed **model** fact (commitments gap includes card-funded bills; cash forecast used mins). Merchant→card matching stays forbidden. See cash-model items **1–4**.
 
 **Scope.** Read-only numerical audit. Identify categories, positive-month sources, future-dated entries, transfers, and any credit-card purchase/payment double counting. Produce a numerical bridge from the displayed Cash Flow months to the modeled Debt Overview baseline ($22,033.22 income; $4,653.61 required bills; $4,387.57 variable bills; $21,938.61 debt minimums; $2,166.67 standing floors; $15 other investment bill; $11,128.24 shortfall). Separate Jan–Nov displayed net (−$34,260.67) from the not-yet-occurred December −$2,922.60 entry. Record Cisco RSU Sale $274,653.43, Other Stock Sales $18,608.30 (including November $9,895.80), and the unrecorded approximately $30,000 Cisco RSU sale as **reported file amounts**, not as settled/net/available cash. In the bridge, mark each irregular/sale inflow as already in the opening eligible balance at the forecast cutoff, post-cutoff and not in that balance, or timing unknown — so later slices can count it once and keep it off the recurring income line. **Make no code or workbook changes.**
 
@@ -147,7 +153,7 @@ Work these slices **one at a time** on **existing Debt Overview, Cash Flow, and 
 
 #### 3. Back-test the monthly forecast against available actual months — complete
 
-**Status.** Complete as a modeled-versus-file audit. The displayed shortfall remains a modeled standing-policy gap, not verified actual monthly loss. Remaining slice **4.5** is the actual cash-flow reconciliation.
+**Status.** Complete as a modeled-versus-file audit. The displayed shortfall remains a modeled standing-policy gap, not verified actual monthly loss. Cash-model items **1–7** continue that honesty work.
 
 **Scope.** Compare the monthly forecast with available actual Cash Flow months and explain material variances. Reopen or revise the modeled shortfall interpretation if the reconciliation shows it is incomplete or misleading. Do not silently treat missing values as $0.
 
@@ -162,7 +168,7 @@ Work these slices **one at a time** on **existing Debt Overview, Cash Flow, and 
 
 - Modeled baseline still calculates from the same saved recurring inputs unless the interpretation change is explicit.
 - Blank or unknown actuals do not become $0.
-- This Week, current monthly recommendation, and payoff comparisons remain unchanged until slice 5.
+- This Week, current monthly recommendation, and payoff comparisons remain unchanged until cash-model item 6.
 - `test:debt-payoff-strategy`, `test:rfp-capital-allocation`, and `test:dashboard-ux` pass.
 
 **Dependencies.** Slices 1 and 2.
@@ -183,7 +189,7 @@ Work these slices **one at a time** on **existing Debt Overview, Cash Flow, and 
 - Classified irregular inflows already in opening eligible cash at cutoff are not added again; confirmed post-cutoff inflows appear only on their availability dates.
 - One-time lump-sum-capable cash (after held-back amount and reserve) and sustainable monthly extra are labeled as different results.
 - A precise earliest extra-payment month is shown only when surplus, classified timing, and the reserve test all support it; otherwise the reason is named.
-- Modeled extra stays separate from the current recommendation until slice 5.
+- Modeled extra stays separate from the current recommendation until cash-model item 6.
 
 **Regression tests**
 
@@ -199,90 +205,194 @@ Work these slices **one at a time** on **existing Debt Overview, Cash Flow, and 
 
 **Must remain unchanged.** This Week / RFP-3, This month’s action, workbook values, payment flows, HELOC advice, and debt order.
 
-#### 4.5. Actual cash-flow reconciliation before payoff comparisons
+#### Cash-model item 1. Separate commitments from bank cash — in source; Central pending
 
-**Scope.** Reconcile **actual recorded** income and outflows against the modeled Slice 4 baseline before remaining slice 5 payoff comparisons. Use the supplied data. Include irregular income, one-time sales, lumpy expenses, and the credit-card purchase/payment overlap. If that overlap cannot be established without transaction evidence, keep it **explicitly unresolved**. Do **not** label Cash Flow Summary as actual burn.
+**Status.** Implemented in source on **2026-12-01**. Local `npm run test:debt-payoff-strategy` and `npm run test:rfp-capital-allocation` passed. Not Central-pushed. Not North Star complete.
+
+**Evidence.** `buildDebtPayoffCashPicture_` arithmetic is unchanged. UI/Help label the shortfall **Modeled monthly commitments gap** — not cash loss or bank cash flow. Reconstruction test locks **$11,008.65** = |22033.22 − 8983.15 − 21877.05 − 2181.67|. A separate `bankCashForecast` classifies confirmed cash bills vs card purchases vs unconfirmed methods vs observed card cash payments. Card-funded bills stay in the commitments picture. Extra is not raised by dropping card purchases from mixed surplus.
 
 **Acceptance criteria**
 
-- Actual recorded income and outflows are compared with the modeled baseline (recurring income $22,033.22; required bills $4,653.61; variable bills $4,387.57; debt payments $21,877.05; standing floors $2,166.67; other investment bill $15; modeled shortfall $11,066.68).
-- Irregular income, one-time sales, and lumpy expenses are named separately from the recurring modeled gap.
-- The credit-card purchase/payment overlap is either closed with supplied-data evidence or left explicitly unresolved.
+- The current commitments calculation is preserved and still recalculates from saved facts.
+- The displayed gap is labeled modeled commitments, never observed cash flow, cash loss, or bank cash flow.
+- Card-funded bills remain in household bills for that picture.
+- The app does not use this figure as verified bank cash available to spend.
+- No sheet data or Payment Source / Flow Source tags are rewritten to make the label true.
+
+**Blockers.** Central end-to-end proof of the new labels is pending (owner clasp). This Week’s 90-day reserve still mixes Payment Source (item **5**, open). Item **2** mixed-walk safety guard is in source; the real bank-cash walk is still open.
+
+**Must remain unchanged.** Frozen This Week / RFP-3 kernel, Rolling Debt Payoff, payment flows, workbook values, and the $11,008.65 / $11,066.68 arithmetic unless saved facts change.
+
+#### Cash-model item 2. Make cash-safety limits honest — implemented in source
+
+**Status.** **Implemented in source** on **2026-12-01**, with Upcoming `Credit Cards` synonym coverage and a provisional Upcoming `Cash + Credit Card` 50/50 split on **2026-12-02**. Local `npm run test:debt-payoff-strategy` and `npm run test:rfp-capital-allocation` passed. Not Central-pushed. Not North Star complete. Mixed commitments cannot set `cashSafety.safe=true`, a positive extra, or a lump labeled safe. Extra and `safe` now come from the **minimum-payment bank-cash walk** when that plan is complete and existing reserve safeguards hold; otherwise extra stays **$0**. Item **5** (This Week’s 90-day reserve) remains **open** and was not changed.
+
+**Evidence.** Modeled commitments gap is unchanged: income − household bills (including card-funded) − debt minimums − investments. Audit reconstruction **$11,008.65** = |**$22,033.22** − **$8,983.15** − **$21,877.05** − **$2,181.67**|. Fixture mixed surplus **$2,575** (4000 − 1000 rent − 400 Costco − 25 min) stays the commitments picture and is **not** extra. Bank-cash surplus **$2,975** = 4000 − 1000 CASH rent − 25 saved min; extra **$2,975** / `safe` true only on that complete walk. `evaluateDebtPayoffFutureCashSafety_` kernel is unchanged. `applyDebtPayoffCashSafetyHonesty_` withholds extra/`safe` unless `bankCashWalkReady`. Standing **Payment Source** classifies bills (CASH = bank outflow; CREDIT_CARD = card-funded, still in commitments). Flow Source does not override. Blank/invalid Payment Source → incomplete (`FUNDING_METHOD_UNKNOWN`). Active in-balance debts use the **saved minimum once** on the Debts due-day cycle; Cash Flow YTD is historical only. Duplicate debt-named bills are not added again. Upcoming `Cash` is counted once; Upcoming `Credit Card` and `Credit Cards` (case-insensitive, surrounding whitespace ignored) are card-funded, not statement payments and not unknown methods. Upcoming `Cash + Credit Card` uses a **provisional 50/50 split**: half cash outflow, half card-funded spending, full amount represented once. That split is an assumed allocation, not confirmed payment data; forecast impact is conditional on the potential expense happening. No card account or APR is inferred. Other unknown/custom Upcoming sources stay incomplete. Bills and debt minimums are not split this way. Incomplete method/amount/timing, or a reserve breach, keeps extra **$0**. The 50/50 assumption does not override reserve safeguards.
+
+**Acceptance criteria**
+
+- Every obligation that affects the cash-safety or 90-day result names whether payment **amount** and **timing** are known.
+- If unknown amount or timing affects the result, the forecast is shown **incomplete** and is not described as accurate, complete, or safe to spend from.
+- Confirmed card purchases are not treated as that month’s bank cash outflow; confirmed cash payments are.
+- Do not use the blanket rule “exclude card charges whenever any card has a minimum.”
+- Extra stays $0 unless existing safety rules support a different action **with confirmed data**.
+- No new required user input unless a named fact cannot be read from existing sheets.
+- `cashSafety.safe=true` and a positive extra must not be produced from the mixed-commitments walk alone.
+
+**Blockers.** This is a **modeled minimum-payment plan**, not an exact actual-cash forecast: income, variable-bill averages, timing, and future user choices may still be modeled. Paying more than the saved minimum remains discretionary and is reflected at the next monthly account update. Exact next statement amounts are still missing (item **4**). Live households with blank Payment Source or missing due days stay incomplete, so extra stays **$0** there. Item **5** remains open: This Week’s canonical reserve still sums bills and debt minimums without Payment Source. Do not rewrite that frozen kernel without an explicit later instruction.
+
+**Dependencies.** Item 1 (labeling in source).
+
+**Must remain unchanged.** Frozen This Week / RFP-3 kernel until item 5 explicitly reviews it; workbook tags; payment initiation.
+
+#### Cash-model item 3. Resolve payment-method conflicts
+
+**Status.** Detection in source; sheet tags **not** changed (correct). Conflicts stay unconfirmed (`FUNDING_METHOD_CONFLICT`). Not closed until the owner sees named conflicts and either corrects tags or accepts incomplete.
+
+**Evidence.** Audit examples: DMV Lexus/BMW, Google Storage, ReadyRefresh (Payment Source vs Flow Source disagree). Classifier does not silently pick CASH or CREDIT_CARD. Similar names are not used to assign a bill to a card. Local regressions cover conflicting tags.
+
+**Acceptance criteria**
+
+- Conflicting bill Payment Source vs Cash Flow Flow Source are reported by name, with both values.
+- Neither method is chosen silently.
+- The app does not guess which card paid the bill from similar names.
+- Sheet data and tags are not auto-corrected.
+- Until the owner resolves a conflict, that obligation stays unconfirmed and cannot make the bank-cash forecast “accurate.”
+
+**Blockers.** Owner-only sheet-tag edits. No agent permission to change Payment Source or Flow Source. If existing rows cannot decide the method, accuracy is impossible without that missing fact — show incomplete rather than adding a new required input by default.
+
+**Dependencies.** Items 1–2.
+
+**Must remain unchanged.** INPUT - Bills and Cash Flow cells unless the owner edits them.
+
+#### Cash-model item 4. Define card-payment forecasting
+
+**Status.** Open for future card cash-out. Cash Flow YTD CASH averages are **historical facts**, not confirmed next statement amounts. Upcoming can store a calendar due date and amount, but it is **not** a first-class per-card statement-payment record, and Debt Overview cannot consume it without double-counting card purchases or debt minimums. Extra stays **$0**. Classifier still lists observed YTD CASH; that must not be walked as the next payment.
+
+**Evidence.** Debts snapshot ~2026-11-05 (`Last Updated`). Cash Flow 2026 Expense Jan–Nov as pasted 2026-12-01. Identity = `INPUT - Debts` **Account Name** + **Type** = Credit Card, **Active** = Yes. Debts **Due Date** is day-of-month 1–31, not a statement calendar date. YTD averages in the table below are historical Cash Flow cash-out, not future expected payments. **Minimum Payment** is not the full payment. **Account Balance** is not the next cash-out. Documented account aliases only: Debts `Credit Card - SW` ↔ Cash Flow `Credit Card - Southwest`; Debts originalName `Credit Card - AA` ↔ Cash Flow `Credit Card - AA`; `normalizeBillName_` `CapOne` → `Capital One`. No merchant inference.
+
+**Upcoming path (2026-12-01, read-only; Debt Overview classifier 2026-12-02).** `INPUT - Upcoming Expenses` fields: Expense Name, Category (free text), Payee, **Due Date** (yyyy-mm-dd), **Amount**, **Account / Source** (`Cash`, `Credit Card`, `Credit Cards`, `Cash + Credit Card`, `Loan / Financing`, `Other / Unknown`, or custom). Dashboard Add/Edit require Amount **> 0**; a statement with a date but no amount cannot be saved from the form. `Account / Source` = `Credit Card` means a **card-funded purchase** on Rolling Debt Payoff (increases modeled card balance; does not reduce cash today), not a statement payment that leaves the bank. Debt Overview treats `Credit Cards` the same way (trim, case-insensitive); it is not an unrecognized method. Upcoming `Cash + Credit Card` uses a provisional 50/50 allocation in the Debt Overview bank-cash forecast (half cash outflow, half card-funded; labeled assumed and conditional on the work happening). Custom source can name a card; Rolling may map it, including a fuzzy Debts-name match that cash-model work must not copy. Other unknown/custom sources stay incomplete. Debt Overview `readDebtPayoffUpcomingObligations_` reads Name, Payee, Status, Due Date, Amount, and Account / Source. Cash Upcoming is a bank outflow; Credit Card / Credit Cards Upcoming is card-funded, not a statement payment. Mixed-walk Planned rows with known date and amount still sit **on top of** household bills (including card purchases) and debt minimums. Recurring bills and mins “are not subtracted again” only because they already sit in surplus; Upcoming is additive. This Week 90-day dedupes Upcoming against **Bills** payee+date only, not against Debts minimums. Blank sheet Amount: Debt Overview withholds extra (`UPCOMING_AMOUNT_UNKNOWN`); This Week and Rolling skip `$0` silently.
+
+| Account Name | Identity | Historical CF CASH YTD avg (not a future statement) | Date cash leaves the bank |
+|---|---|---|---|
+| Credit Card - Corporate AMEX | Debts Account Name + Type | **Missing** as bank cash. Cash Flow Payee exact, but Flow Source = CREDIT_CARD (not CASH). Min $0.00 is not a full payment. | Debts Due Date = **10** |
+| Macys CC - Luma | Debts Account Name + Type | Observed YTD avg **$137.39** (Cash Flow Payee exact, Flow Source = CASH, Jan–Nov known). Balance $0.00 so current classifier skips it. | Debts Due Date = **2** |
+| Credit Card - Home Depot Luma | Debts Account Name + Type | Observed YTD avg **$7.91** (Cash Flow Payee exact, Flow Source = CASH, Jan–Nov known). Balance $0.00; classifier skips. | Debts Due Date = **4** |
+| Credit Card - American Express | Debts Account Name + Type | Observed YTD avg **$8,516.28** (Cash Flow Payee exact, Flow Source = CASH, Jan–Nov known). Min $1,474.87 is not the full payment. In-balance **$40,000.00**. | Debts Due Date = **6** |
+| TJ Maxx CC - Luma | Debts Account Name + Type | Observed YTD avg **$227.26** (Cash Flow Payee exact, Flow Source = CASH, Jan–Nov known). Balance $0.00; classifier skips. | Debts Due Date = **6** |
+| Credit Card - Capital One | Debts Account Name + Type | Observed YTD avg **$9.00** only via documented `CapOne` → `Capital One` alias (exact Debts name ≠ exact Payee `Credit Card - CapOne`). Flow Source = CASH, Jan–Nov known. Balance $0.00; classifier skips. | Debts Due Date = **10** |
+| Credit Card - Marriott | Debts Account Name + Type | Observed YTD avg **$1,309.15** (Cash Flow Payee exact, Flow Source = CASH, Jan–Nov known). Min $239.95 is not the full payment. In-balance **$7,998.30**. | Debts Due Date = **11** |
+| Target CC - Luma | Debts Account Name + Type | Observed YTD avg **$285.04** (Cash Flow Payee exact, Flow Source = CASH, Jan–Nov known). Balance $0.00; classifier skips. | Debts Due Date = **11** |
+| Kohl's CC - Luma | Debts Account Name + Type | Observed YTD avg **$9.81** (Cash Flow Payee exact, Flow Source = CASH, Jan–Nov known). Balance $0.00; classifier skips. | Debts Due Date = **11** |
+| Macys CC - Samer | Debts Account Name + Type | Observed YTD avg **$0.00** (Cash Flow Payee exact, Flow Source = CASH, eleven explicit $0.00 months). Balance $0.00; classifier skips. | Debts Due Date = **13** |
+| Credit Card - Amazon | Debts Account Name + Type | Observed YTD avg **$1,326.34** (Cash Flow Payee exact, Flow Source = CASH, Jan–Nov known). Min $16.57 is not the full payment. In-balance **$552.49**. | Debts Due Date = **16** |
+| Credit Card - United | Debts Account Name + Type | Observed YTD avg **$927.22** (Cash Flow Payee exact, Flow Source = CASH, Jan–Nov known). Min $210.00 is not the full payment. In-balance **$7,000.00**. | Debts Due Date = **16** |
+| Credit Card - Home Depot Samer | Debts Account Name + Type | Observed YTD avg **$4.60** (Cash Flow Payee exact, Flow Source = CASH, Jan–Nov known). Balance $0.00; classifier skips. | Debts Due Date = **17** |
+| Target CC - Samer | Debts Account Name + Type | Observed YTD avg **$160.96** (Cash Flow Payee exact, Flow Source = CASH, Jan–Nov known). Balance $0.00; classifier skips. | Debts Due Date = **20** |
+| Credit Card - SW | Debts Account Name + Type | Observed YTD avg **$5,501.63** (Cash Flow Payee `Credit Card - Southwest` via documented SW alias, Flow Source = CASH, Jan–Nov known; Aug is a credit +$2,421.19). Min $965.00 is not the full payment. In-balance **$31,745.69**. | Debts Due Date = **22** |
+| Credit Card - Lowes | Debts Account Name + Type | Observed YTD avg **$411.25** (Cash Flow Payee exact, Flow Source = CASH, Jan–Nov known). Balance $0.00; classifier skips. | Debts Due Date = **27** |
+| Credit Card - AA | Debts Account Name + Type | Observed YTD avg **$1,694.26** (Cash Flow Payee exact on originalName `Credit Card - AA`, Flow Source = CASH, Jan–Nov known). Min $154.36 is not the full payment. In-balance **$5,145.18**. | Debts Due Date = **28** |
+| Credit Card - Costco | Debts Account Name + Type | Observed YTD avg **$684.45** (Cash Flow Payee exact, Flow Source = CASH, Jan–Nov known). Do not infer a Costco merchant bill onto this card. Balance $0.00; classifier skips. | Debts Due Date = **28** |
+
+There is **no Chase credit card** on Debts. **Expected future statement amount is missing for every card.** YTD averages above are historical cash-out only (American Express Jan–Nov from $1,078.72 to $25,364.59). They are not confirmed next payments and must not be walked as extra or `safe`.
+
+**Acceptance criteria**
+
+- For each active credit card, state whether existing Cash Flow + Debts data establish **expected cash amount** and **due date**.
+- If both are established, the cash forecast uses that observed/scheduled cash payment, not a guessed merchant mapping.
+- If either is missing, that obligation is incomplete; do not assume minimum payment equals full payment.
+- Document the **minimum additional fact** required only when existing data cannot establish amount and due date. Prefer no new required user input; if accuracy is impossible without a missing fact, say so and keep the forecast incomplete.
+- Do not infer card identity from similar bill names.
+
+**Blockers.** Exact next statement payments cannot be represented as a dedicated Upcoming type, and existing Upcoming rows cannot replace mins without double-counting. Keep the bank-cash forecast **incomplete** and extra **$0**. Do not add a pays-in-full field yet. Do not walk YTD averages as future amounts. Statement closing date is not saved. Item **5** (90-day) stays open and frozen.
+
+**Dependencies.** Items 1–3.
+
+**Must remain unchanged.** Debt minimums in the commitments picture; Rolling Debt Payoff; workbook schema unless a later approved instruction adds a field.
+
+#### Cash-model item 5. Validate reserve and upcoming-expense timing
+
+**Status.** Not started as a dedicated pass. Absorbs the former slice 4.5 reserve/upcoming honesty work.
+
+**Evidence.** This Week canonical 90-day reserve (`readCapitalAllocationForecast90_` / `readCapitalAllocationFutureBills_`) still sums bills and debt minimums without Payment Source. Debt Overview cash-safety upcoming rows are dated; card cash payments are not placed on statement due dates. Slice 4 timeline still holds the modeled commitments deficit constant.
+
+**Acceptance criteria**
+
+- Dated cash obligations (Upcoming, confirmed cash bills, loan/HELOC mins) are counted once in the reserve window.
+- Card payment timing is included only when item 4 established amount and due date; otherwise the reserve/cash-safety result is incomplete, not guessed.
+- Reserve-floor treatment still reuses This Week’s canonical reserve; do not create a competing formula.
+- Irregular income, one-time sales, and lumpy expenses stay named separately from the recurring commitments gap.
 - Cash Flow Summary is not labeled as actual burn.
-- The modeled $11,066.68 deficit is not treated as verified actual monthly loss.
-- No payment, transfer, This Week, or workbook-balance change.
+- Do not change This Week’s frozen kernel unless this item’s evidence shows a reserve bug that the owner approves fixing in place.
 
-**Regression tests**
+**Blockers.** Item 4 incomplete cards. Frozen This Week / RFP-3. Mixed Balance As Of dates already documented on Slice 4.
 
-- Working tree for this slice contains no unrelated application or clasp changes unless a later approved slice consumes the reconciliation.
-- Blank or unknown actuals stay unknown; they are not treated as $0.
-- This Week / RFP-3, current monthly recommendation, and payoff comparisons remain unchanged until slice 5.
-- `test:debt-payoff-strategy`, `test:rfp-capital-allocation`, and `test:dashboard-ux` pass if source is touched.
+**Dependencies.** Items 1–4.
 
-**Dependencies.** Slices 1–4. Uses the supplied snapshot and Slice 4 timeline facts.
+**Must remain unchanged.** This Week kernel unless explicitly approved; workbook values; payment flows.
 
-**Must remain unchanged.** Frozen This Week / RFP-3, payment flows, HELOC advice, debt order, page/navigation, and workbook values.
+#### Cash-model item 6. Validate the recommendation
 
-#### 5. Compare debt actions from validated available cash and reserve
+**Status.** Local audit regressions added **2026-12-01**; Central not run. Absorbs former slice 5 (keep / lump / recurring) and former slice 6 (Central validation). Keep-cash / lump / recurring comparison is already in source; it still reads mixed commitments surplus.
 
-**Scope.** After remaining slice **4.5**, using the validated classified cash and the existing reserve test, compare **keep cash**, **make a lump-sum payment**, and **pay recurring extra**. Settled stock-sale proceeds and other irregular cash inflows are candidate one-time funds for the lump-sum option after any explicitly held-back amount and reserve protections. Keep them separate from sustainable recurring monthly income and from sustainable monthly extra. Count each inflow once (opening eligible balance at cutoff versus post-cutoff only). Do not recommend a HELOC transfer in this slice. Do not change debt ordering in this slice. Evaluate any HELOC transfer in a **separate later slice** with its rate, payment, collateral, and variable-rate risks.
+**Evidence.** Focused cases in `scripts/checkDebtPayoffStrategyComparisonRegressions.mjs`: card-funded bills, cash-paid card rows with observed pay > min, conflicting Payment Source/Flow Source, missing card due date/amount, no merchant→card inference. Suites on 2026-12-01: `test:debt-payoff-strategy` **ok**; `test:rfp-capital-allocation` **ok**. Extra remains **$0.00** on the live commitments-deficit picture. Safe/unsafe reserve outcomes from the existing $0 cash-safety gate still need Central re-check after items 2–5. **2026-12-04:** Near the top of Your plan, two large cards choose the plan: **No bonus** and **Include scheduled bonuses**. The selected card has a strong border, checkmark, and Selected plan label; **Recommendations below use** names that plan. The selected scenario is the single source for this-month extra, cash and reserve forecast, one-time and recurring extra, payoff strategy and target, payoff dates, income details, and explanations. **No bonus** is the default until a choice is made; the tab-session selection survives re-render, financial-plan refresh, and page reload via session storage and is not written to the workbook. Side-by-side figures live in a collapsed **Compare scenarios** section rather than as a second displayed plan. Bonus income is ordinary one-time income in its scheduled month, counted once, not set aside or assigned to a debt, and not available before arrival. Recurring extra stays on recurring income and commitments. Bonus-dependent results are labeled conditional. The selected-plan three-month cash summary uses the same selected-scenario walk as the 12-month table (month 3), including a February bonus when that month is in the window. **This Week 90-day reserve** and **protected month-end floor** are labeled as distinct measures (floor = 90-day reserve minus upcoming already counted there). The forecast column is **Bonus income this month** (bonus inflows only). Calculation details’ 3-month extra-safety check stays on the This Week kernel and is labeled as not the selected-scenario forecast. Reserve safeguards, incomplete-input withhold, and the Upcoming 50/50 assumption are unchanged. **2026-12-05 (local, not Central-pushed):** the selected plan shows cash **before the extra**, **If you choose this extra**, and a conservative walk with later bonuses missing or delayed. The extra is modeled with the existing cash-flow and debt-payoff engine, including later debt balances, interest, and minimums. **Currently safe to act on now stays $0.00** until future income that extra depends on has actually arrived and the plan is refreshed from saved cash. A future bonus is not treated as cash before it arrives. The controlled regression keeps identical inputs except the September bonus: February extra stays **$37,249.79**, February **$20,000** is counted once, and dropping only September **$50,000** changes September and November ending cash by exactly **$50,000** ($65,761.62 → $15,761.62). Local `npm run test:debt-payoff-strategy` **ok** and `npm run test:rfp-capital-allocation` passed. This does **not** close cash-model items **1–7**.
 
 **Acceptance criteria**
 
-- Each option shows amount, timing, reserve effect, and why it is or is not supported.
-- Recurring extra is recommended only when sustainable surplus and the reserve test both pass.
-- Lump-sum uses confirmed available one-time cash only, after held-back amount and reserve, counted once, and still preserves the reserve.
-- One-time lump-sum cash is compared separately from sustainable monthly extra and does not raise recurring income.
-- Keep-cash remains an explicit option.
-- The current recommendation changes only when these checks pass; otherwise it stays $0 with the named reason.
-- HELOC use is out of scope.
+- Audit-example regressions stay green: card-funded bills, cash-paid card rows, conflicting tags, missing card timing, no name guessing.
+- Safe reserve and unsafe reserve outcomes still recommend extra only when confirmed bank-cash data and existing safety rules both support it; otherwise $0 with the named reason.
+- Keep-cash, lump-sum (classified one-time cash, counted once), and recurring extra stay separate results. HELOC transfer is out of scope.
+- Local `test:debt-payoff-strategy`, `test:rfp-capital-allocation`, and `test:dashboard-ux` pass on the reviewed source.
+- Central refresh matches that source for at least one positive month, one negative month, one confirmed sale already in opening eligible cash (not added again), one post-cutoff confirmed sale counted once, a missing-timing withhold, and the audit card/cash examples.
+- Roadmap status updates only after that Central evidence. Owner-operated clasp only.
 
-**Regression tests**
+**Blockers.** Items 2–5 incomplete. Owner clasp/Central. Administrator identity unchanged.
 
-- $0 remains the recommendation when safety fails.
-- One-time proceeds do not become recurring extra or a second copy of opening eligible cash.
-- This Week / RFP-3 and Rolling Debt Payoff behavior stay unchanged.
-- `test:debt-payoff-strategy`, `test:rfp-capital-allocation`, and `test:dashboard-ux` pass.
+**Dependencies.** Items 1–5.
 
-**Dependencies.** Slices 1–4.5.
+**Must remain unchanged.** This Week kernel, Rolling Debt Payoff, payment initiation, HELOC recommendation, debt order, bounded-workbook safety.
 
-**Must remain unchanged.** This Week kernel, payment initiation, HELOC recommendation, debt order, page/navigation, and workbook writes from Compare.
+#### Cash-model item 7. Review long-range payoff assumptions
 
-#### 6. Validate in Central with representative months and confirmed sale timing
+**Status.** Not closed. Mortgage payoff dates remain **conditional estimates**. MTB’s known March 2027 rate change and April 2027 P&I change are **not modeled**. **2026-12-02 (local):** when CREDIT_CARD household spending is not assigned to a debt, the payoff simulation still omits those charges from projected balances; extra from the complete min-payment bank-cash walk is unchanged, and debt-free dates are labeled conditional and **not proven**. Local `npm run test:debt-payoff-strategy` and `npm run test:rfp-capital-allocation` passed. Not Central-pushed. No merchant-to-card mapping or invented APR.
 
-**Scope.** After remaining slices **4.5** and **5**, validate in Central with representative **positive and negative** months and **confirmed** cash-sale timing. Update roadmap status only after that evidence passes. Do not initiate payments or create another page or payment flow.
+**Evidence.** Help and household-plan copy: MTB current-rate estimate is not a reliable long-term date; no future rate or payment is invented. Data-reconciliation example below remains read-only (saved MTB balance $101,450.59; do not overwrite). Fixture: commitments surplus **$2,575**, bank-cash extra **$2,975**, Costco $400 unassigned; recommendation stays **RECOMMENDED** at $2,975; `debtFreeDateProven=false` / `payoffTimingReliable=false` with reason that ongoing card-funded spending is not in projected balances. Live modeled commitments gap remains a deficit (**$11,008.65** reconstruction; **$11,066.68** Slice 4); extra **$0**. Those figures are modeled, not observed cash flow.
 
 **Acceptance criteria**
 
-- Central refresh shows the same classified baseline, timeline, and keep-cash / lump / recurring comparison as the reviewed source.
-- Positive-month, negative-month, and confirmed-sale-timing cases match local evidence.
-- Type-grouped shortfall, reserve withhold, and $0 extra still match current facts when those facts still fail safety.
-- This Week / RFP-3 and Rolling Debt Payoff behavior are unchanged.
-- No workbook writes from the page-open or refresh path.
-- Roadmap status for this track is updated only after the Central evidence passes.
+- Known rate or payment changes, including MTB, are listed as assumptions or blockers, not silently applied.
+- Payoff dates stay labeled **conditional** until those changes are modeled with saved facts.
+- Saved APR, minimum, balance, and term are not changed to force a match.
+- Extra principal is not shown as lowering a scheduled payment unless a recast or refinance is saved.
 
-**Regression tests**
+**Blockers.** No saved future MTB rate/P&I schedule in Debts. Do not invent those values. Modeling them needs explicit saved facts or a later approved field.
 
-- Local `test:debt-payoff-strategy`, `test:rfp-capital-allocation`, and `test:dashboard-ux` still pass on the validated source.
-- Central cases cover at least one positive month, one negative month, one confirmed sale already in opening eligible cash (not added again), one post-cutoff confirmed sale counted once, and a missing-timing case that withholds a precise extra start.
-- Lump-sum-capable one-time cash and sustainable monthly extra are shown as separate results.
+**Dependencies.** Items 1–6 (do not present long-range dates as affordable advice while cash-model honesty is open).
 
-**Dependencies.** Remaining slices 4.5 and 5. Owner-operated clasp push/deploy only.
+**Must remain unchanged.** Saved Debts cells; Rolling Debt Payoff; no second planner.
 
-**Must remain unchanged.** Frozen This Week / RFP-3, bounded-workbook safety, administrator identity, one product design, and no autonomous clasp or workbook writes.
+**Verified status of cash-model items 1–7 (2026-12-05, local only).** Do **not** mark unverified items complete. The North Star stays open until each item’s acceptance criteria pass, including Central evidence where required.
+
+1. **In source; Central pending.** Commitments-gap labeling and bank-cash classifier are local. Not North Star complete.
+2. **In source; Central pending.** Minimum-payment bank-cash walk and mixed-walk guard are local. Item **5** remains open.
+3. **Not closed.** Conflict detection is in source; Payment Source / Flow Source tags are owner-only. Conflicts stay unconfirmed.
+4. **Open.** Next card statement cash-out is not established. Extra stays **$0** when that fact is missing.
+5. **Not started** as a dedicated pass. This Week’s 90-day reserve kernel remains frozen.
+6. **Local regressions passing; Central not run.** Recommendation, keep/lump/recurring, and bonus-aware cash-safety work are in source. Blocked on items **2–5** plus owner clasp.
+7. **Not closed.** Mortgage dates stay conditional estimates. MTB’s March 2027 rate change and April 2027 P&I change are not modeled.
 
 ### Later — Debt Overview UX simplification
 
-Present a clear weekly/monthly plan using **only existing sheet and account data**. Make actions, amounts, and reasons easy to find. Move detail and assumptions into optional disclosures. Avoid duplicate data and new required user inputs. Preserve safe withholding when source data is incomplete. Do not start this until remaining slices **4.5–6** have closed the cash-flow track unless a later approved instruction says otherwise. This is not remaining slice 5 or 6 and does not add a HELOC transfer recommendation.
+Present a clear weekly/monthly plan using **only existing sheet and account data**. Make actions, amounts, and reasons easy to find. Move detail and assumptions into optional disclosures. Avoid duplicate data and new required user inputs. Preserve safe withholding when source data is incomplete. Do not start this until cash-model items **1–7** have closed the cash-flow track unless a later approved instruction says otherwise. This is deferred UI cleanup, not cash-model item 2 or 6, and does not add a HELOC transfer recommendation.
 
 ### Still remaining after this cash-flow track
 
-Do not start these until remaining slice 6 has Central evidence, except for shared fact-audit notes that a later slice must still display:
+Do not start these until cash-model item **6** has Central evidence, except for shared fact-audit notes that a later item must still display:
 
 - **Read-only reconciliation of saved debt facts** — every active debt’s saved balance, Type, APR, and minimum, or a named blocker; P&I versus escrow known or payment relief unknown; term/maturity as a cross-check, including MTB’s unconfirmed future rate/payment. No workbook overwrites.
 - **Combined payoff schedule and payment direction** — natural payoff order versus rolled-payment targets; released amount equals the contractual debt payment that stops, not escrow/T&I; keep-cash versus rollover remain different benefits.
 - **Monthly actual-versus-plan review of balances, payments, and rate changes** — compare saved balances and known rate/payment changes with the last plan without treating the plan as a payment instruction. Distinct from remaining slice 3’s Cash Flow back-test.
-- **In-source extra recommendation and $0 cash-safety gate** — already implemented; re-check after remaining slices **4.5–5**, rather than treating the modeled $11,066.68 picture as permanently settled actual burn.
+- **In-source extra recommendation and $0 cash-safety gate** — already implemented; re-check after cash-model items **2–6**, rather than treating the modeled $11,008.65 / $11,066.68 commitments gap as verified bank cash loss.
 
 ### Data-reconciliation example — MTB (not permission to change workbook data)
 
@@ -296,11 +406,15 @@ Use these lender details only to **flag** disagreements with CashCompass. Do not
 
 ### LATER — Household and variable-income scenarios
 
-The optional Cisco overlay, the unsaved recurring income/commitment hypothetical, and the Slice 4 snapshot-aware timeline on Debt Overview do not complete this item. Remaining **Decision-roadmap slices 4.5–6** reconcile actual recorded cash flow against that modeled baseline, then compare keep-cash / lump / recurring extra, without inflating recurring income. After that track, remaining work is RSU/ESPP vesting, rental-surplus, HELOC-use (not HELOC as a debt already in the household plan), and further bonus timing, only with explicit timing and assumptions. Keep variable income and one-time proceeds separate from recurring income. Mortgage extra-principal **scenarios** may illustrate a calculated extra or a labeled hypothetical; they do not install a fixed monthly extra.
+**2026-12-04 (local, not Central-pushed).** Near the top of Your plan, two large cards choose **No bonus** or **Include scheduled bonuses**; that choice is the single source for every displayed plan result. The selected card is marked Selected plan, and **Recommendations below use** names it. **No bonus** is the default until a choice is made. The selection is kept in this browser tab with session storage through re-render, refresh, and page reload, and is not written to the workbook. **Include scheduled bonuses as income** adds each saved Mid Year / End Year bonus to income only in its scheduled month (February / September Expected Amount) as ordinary one-time income, then runs the same cash-safety and debt-payoff plan. Bonus cash is counted once as income and is not set aside, assigned to a named debt, or applied again as leftover. A collapsed **Compare scenarios** section can show both side by side; lower sections no longer present no-bonus figures as the selected plan. Recommendations are advisory. No payment is made automatically. **Sustainable recurring extra is identical in both scenarios** and uses recurring income and commitments only; leftover bonus cash is not later-month surplus. If a bonus makes a later month safer, the selected with-bonuses plan shows that reserve outcome and any month-specific extra the existing plan supports after obligations and the reserve, including the plan’s target debt. A future extra that depends on a bonus is labeled conditional and is not treated as cash before it arrives. The selected-plan three-month summary agrees with that scenario’s month-3 table row. **This Week 90-day reserve** and **protected month-end floor** are named separately; the floor subtracts upcoming already in This Week so it is not held twice. **Bonus income this month** lists bonus inflows only. Missing or invalid bonus, cash, obligation, reserve, APR, or minimum facts withhold the extra or the target rather than treating unknown as $0. Upcoming Cash + Credit Card stays an assumed 50/50 split with conditional labeling. Local `npm run test:debt-payoff-strategy` and `npm run test:rfp-capital-allocation` passed.
+
+**2026-12-05 (local, not Central-pushed).** Bonus-aware cash-safety planning is in source: before-extra forecast, if-you-choose-this-extra forecast, and a conservative later-bonus-missing walk using the same extra and payoff engine. **Currently safe to act on now stays $0.00** while the extra depends on future income that has not been received. The September-bonus regression uses identical inputs except that later bonus: extra **$37,249.79** in February 2027, February **$20,000** counted once, September **$50,000** removed only in the missing-bonus walk; September and November ending cash each fall by exactly **$50,000**. Local `npm run test:debt-payoff-strategy` **ok** and `npm run test:rfp-capital-allocation` passed. This labeled comparison does **not** complete cash-model items **1–7** or the remaining household scenarios.
+
+The optional Cisco overlay, the unsaved recurring income/commitment hypothetical, and the Slice 4 snapshot-aware timeline on Debt Overview do not complete this item. Remaining **Decision-roadmap cash-model items 1–7** still separate modeled commitments from bank cash, make cash-safety honest, and re-validate extra, without inflating recurring income. After that track, remaining work is **RSU/ESPP vesting**, **rental-surplus**, **HELOC-use** (not HELOC as a debt already in the household plan), **bonus-timing** beyond this labeled comparison, and **mortgage extra-principal scenarios**. Keep **variable income** and one-time proceeds **separate from recurring income**. Mortgage extra-principal scenarios may illustrate a calculated extra or a labeled hypothetical; they do not install a fixed monthly extra.
 
 ### LATER — Connect the debt plan to retirement decisions
 
-After the household debt-payoff model is reliable (Decision-roadmap remaining slices 4.5–6 complete, including Central validation of classified cash and the finalized timeline), use the debt plan’s extra, timing, and residual cash-flow as inputs to retirement tradeoffs. Use editable Education inputs for each child’s 529 and school costs, and include future RSUs and retirement contribution/match assumptions in retirement scenarios. Keep estimates labeled and editable; do not hardcode financial values. Education forecasts are not calculated yet. This phase stays **separate** from the current debt implementation.
+After the household debt-payoff model is reliable (Decision-roadmap cash-model items **1–7** complete, including Central validation of classified cash and an honest cash-safety forecast), use the debt plan’s extra, timing, and residual cash-flow as inputs to retirement tradeoffs. Use editable Education inputs for each child’s 529 and school costs, and include future RSUs and retirement contribution/match assumptions in retirement scenarios. Keep estimates labeled and editable; do not hardcode financial values. Education forecasts are not calculated yet. This phase stays **separate** from the current debt implementation.
 
 ---
 
@@ -378,7 +492,7 @@ These are planned, not complete:
 
 - **f. Optional Zillow/Redfin or uploaded valuation evidence** — provider-neutral property evidence only if later approved. No live Zillow/Redfin APIs are in the current product.
 - **g. Remaining investment imports** — Production customer import path for remaining E\*TRADE accounts (**Laith Etrade Account**, **Lutfi Etrade Account**; client-statement PDF/OCR **deferred**); **Laith 529** and **Lutfi 529** stay manual until a reliable source exists; any account without a reliable supported export stays deferred. The combined **E\*TRADE Cisco Statement — RSU/ESPP + Future** monthly-value profile is complete. **Samer Etrade Account** monthly value + Unified holdings is runtime-validated and is not a remaining build. **401K Account** blank-month Apply is implemented in source; Central runtime proof is **deferred**. **Lutfi Robinhood** eligibility and runtime validation are **on hold**. **Charles Schwab - Personal** holdings Apply is runtime-validated; blank-only monthly INPUT **October** validation is **deferred**. **Samer Robinhood**, **M1 Account - Gmail**, **M1 Account - yahoo**, **Charles Schwab - Personal**, and **Stash Account** detailed holdings are no longer in this remaining list. Robinhood → Unified stays deferred. Stash does not gain monthly INPUT writes in this sequence. No auto-mapping and no silent Apply.
-- **h. Income, debt payoff, HELOC, mortgage, tax, and portfolio decision features** — a **separate** decision track, not an import prerequisite. Residual Rolling Financial Plan / Multi-Broker Portfolio Intelligence ranking, Whole-Household Debt Freedom Planner, and related north-star work do not interrupt the activity-drawer sequence. See **Decision roadmap** for the debt-free North Star, implemented household payoff comparison, and remaining ordered slices 4.5–6 (actual cash-flow reconciliation first; HELOC-use later). Performance work stays separate. **LATER** remaining HELOC-use / mortgage-acceleration / debt-to-retirement after those slices. A round extra such as $400/month is illustrative only, not a target. The modeled $11,066.68 shortfall is not verified actual monthly loss.
+- **h. Income, debt payoff, HELOC, mortgage, tax, and portfolio decision features** — a **separate** decision track, not an import prerequisite. Residual Rolling Financial Plan / Multi-Broker Portfolio Intelligence ranking, Whole-Household Debt Freedom Planner, and related north-star work do not interrupt the activity-drawer sequence. See **Decision roadmap** for the debt-free North Star, implemented household payoff comparison, and remaining cash-model items **1–7** (honest commitments vs bank cash first; HELOC-use later). Performance work stays separate. **LATER** remaining HELOC-use / mortgage-acceleration / debt-to-retirement after those items. A round extra such as $400/month is illustrative only, not a target. The modeled $11,008.65 / $11,066.68 gap is not verified bank cash loss.
 - **i. Education forecasts** — Planning → Education currently saves inputs only. Coverage, overlap, and projection math stay deferred. Do not mix 529 balances back into Retirement investable assets.
 - **j. 401K Account Central proof** — blank-month ending-balance Apply already exists in source. Occupied cells, including explicit $0, must not be overwritten. Owner will run Central Preview/Apply later. Do not treat this as current in-progress.
 - **k. Lutfi Robinhood** — CSV eligibility and runtime validation in the existing Portfolio activity drawer are **on hold**. Do not copy **Samer Robinhood** proof onto this account. Do not treat this as current in-progress.
@@ -437,10 +551,9 @@ These are planned, not complete:
   now uses the supported extra automatically for a monthly extra-payoff
   recommendation and a next-dollar use of that extra (local tests; Central
   proof separate); the optional hypothetical extra field is not auto-filled.
-  Next *decision* work is remaining Decision-roadmap slices 4.5–6 on Debt
-  Overview (actual cash-flow reconciliation → compare keep-cash / lump /
-  recurring extra → Central validation after slice 5). Do not treat the modeled
-  $11,066.68 shortfall as verified actual monthly loss. Do not create a second
+  Next *decision* work is Decision-roadmap cash-model items **1–7** on Debt
+  Overview (next: item 2 remaining bank-cash walk; mixed-walk guard in source). Do not treat the modeled
+  $11,008.65 / $11,066.68 commitments gap as verified bank cash loss. Do not create a second
   planner. A round extra such as $400/month is illustrative only. Performance
   replay stays separate. See **Decision roadmap**.
 - **Completed lifecycle cluster:** Bills, House tracking/recovery, and Income
@@ -519,16 +632,16 @@ IDs and estimates remain in `FULL_BETA_REMAINING_PLAN.md`.
 | C — known product gap | Central planner-email debounce/trigger noise | Open historical Central design issue; no financial-data impact | Must be dispositioned in known limitations/operations; implementation priority depends on cohort impact | Re-qualify before implementation; do not mix into import work |
 | C — known product gap | AutoPay creation of a missing exact Cash Flow payee row | Open product/financial decision; current behavior fails closed to manual handling | No unless cohort evidence promotes it | Separate higher-risk Bills decision; not part of completed lifecycle |
 | D — deferred strategic | Residual `RFP-4`/`RFP-5`, shared sheet-write utilities, Income Expected/Due, Money Plan Phase 2, debt aliases/merge, refresh awareness | Deferred | No, except exact evidence already represented elsewhere | Re-qualify after current Beta-critical work |
-| E — future/north star | **Complete financial decision engine** (source-neutral evidence → history → explainable payoff/investment recommendations), plus Strategic Capital Allocation, Whole-Household Debt Freedom Planner, **Multi-Broker Portfolio Intelligence** (`MULTI_BROKER_PORTFOLIO_INTELLIGENCE.md` Phases 1–8), rewards/spend optimization, recurring schedule/gap modeling, Recurring Bill & Subscription Discovery, Property Value / AVM Refresh, broader transaction/provider ingestion, Chat/Assistant, billing activation | Sequenced separately from import: strategy comparison, Cisco bonus overlay, Type-grouped minimums, and Slice 4 snapshot-aware timeline **complete**; extra estimate, next-dollar comparison, household keep-cash vs rollover, P&I/escrow paths, and Debt Overview UI cleanup in source (Central end-to-end validation pending for those earlier items); **NEXT** is Decision-roadmap remaining slices 4.5–6 (actual cash-flow reconciliation before payoff comparisons; keep-cash / lump / recurring extra; Central validation after slice 5). The modeled $11,066.68 shortfall is not verified actual monthly loss | No | Does not interrupt the Import / Refresh cluster, frozen This Week / RFP-3, Rolling Debt Payoff, performance replay, or bounded-workbook safety. Additional imports are **not** a prerequisite. See **Decision roadmap** and **Complete financial decision engine**. Current account list and statuses: Activity architecture inventory (2026-10-01). Combined **E\*TRADE Cisco Statement — RSU/ESPP + Future** monthly-value import is complete. **Samer Etrade Account** monthly value + Unified holdings is runtime-validated. **Laith Etrade Account**, **Lutfi Etrade Account**, **Lutfi Robinhood**, **Laith 529**, **Lutfi 529**, and any account without a reliable supported export remain deferred. **401K Account** blank-month Apply is implemented in source; Central runtime proof is deferred. |
+| E — future/north star | **Complete financial decision engine** (source-neutral evidence → history → explainable payoff/investment recommendations), plus Strategic Capital Allocation, Whole-Household Debt Freedom Planner, **Multi-Broker Portfolio Intelligence** (`MULTI_BROKER_PORTFOLIO_INTELLIGENCE.md` Phases 1–8), rewards/spend optimization, recurring schedule/gap modeling, Recurring Bill & Subscription Discovery, Property Value / AVM Refresh, broader transaction/provider ingestion, Chat/Assistant, billing activation | Sequenced separately from import: strategy comparison, Cisco bonus overlay, Type-grouped minimums, and Slice 4 snapshot-aware timeline **complete**; extra estimate, next-dollar comparison, household keep-cash vs rollover, P&I/escrow paths, and Debt Overview UI cleanup in source (Central end-to-end validation pending for those earlier items); **NEXT** is Decision-roadmap cash-model items **1–7** (item 2 remaining bank-cash walk; mixed-walk guard in source; item 5 open). The modeled $11,066.68 shortfall is not verified actual monthly loss | No | Does not interrupt the Import / Refresh cluster, frozen This Week / RFP-3, Rolling Debt Payoff, performance replay, or bounded-workbook safety. Additional imports are **not** a prerequisite. See **Decision roadmap** and **Complete financial decision engine**. Current account list and statuses: Activity architecture inventory (2026-10-01). Combined **E\*TRADE Cisco Statement — RSU/ESPP + Future** monthly-value import is complete. **Samer Etrade Account** monthly value + Unified holdings is runtime-validated. **Laith Etrade Account**, **Lutfi Etrade Account**, **Lutfi Robinhood**, **Laith 529**, **Lutfi 529**, and any account without a reliable supported export remain deferred. **401K Account** blank-month Apply is implemented in source; Central runtime proof is deferred. |
 | F — obsolete/stale | Bills/House/Income recovery listed as open; native browser confirmation migration listed as open; zero-count recovery listed as missing; old Bank Import Step 2a “not started”; old bounded deployment cleanup item | Closed or superseded | No | Retain only as clearly labeled history |
 
 The Planning Overview and This Week / RFP-3 kernel remain frozen. **Rolling Debt
 Payoff** already exists. **Debt Overview strategy comparison** and the optional
 Cisco bonus overlay are completed hypothetical overlays (not affordability
-recommendations and not writes). Next decision work is remaining
-Decision-roadmap slices 4.5–6 on that same Debt Overview surface, starting with
-actual cash-flow reconciliation. The displayed $11,066.68 shortfall is not
-verified actual monthly loss. Import work improves the quality
+recommendations and not writes). Next decision work is Decision-roadmap cash-model items **1–7**
+on that same Debt Overview surface, starting with item **2** remaining bank-cash
+walk (mixed-walk guard in source; item **5** open). The displayed $11,008.65 / $11,066.68 gap is not
+verified bank cash loss. Import work improves the quality
 and freshness of facts they consume; it does not authorize another UX redesign,
 an authority switch, or a second product design. Additional imports are **not**
 a prerequisite for the **Decision roadmap**. Performance work stays separate.
@@ -1261,10 +1374,10 @@ holdings Apply, **401K Account** blank-month Apply (Central runtime proof
 deferred), remaining E*TRADE/529 tabs, or bounded-workbook safety rules.
 Additional imports are **not** a prerequisite. Next-dollar allocation
 comparison is in source (Central proof separate). Next *decision* work is
-Decision-roadmap remaining slices 4.5–6, starting with actual cash-flow
-reconciliation against the modeled baseline. HELOC / mortgage-acceleration stay later.
+Decision-roadmap cash-model items **1–7**, starting with item **2** remaining
+bank-cash walk (mixed-walk guard in source; item **5** open). HELOC / mortgage-acceleration stay later.
 This is not a new Planning surface and does not auto-fill the scenario extra.
-The modeled $11,066.68 shortfall is not verified actual monthly loss.
+The modeled $11,008.65 / $11,066.68 commitments gap is not verified bank cash loss.
 
 **Objective.** CashCompass becomes a **source-neutral financial decision engine**
 that can use current valid facts (manual or imported), historical values,
@@ -1375,21 +1488,22 @@ gate, and the Debt Overview section/strategy-comparison UI cleanup are
 implemented in source with local tests passing. Unsaved cash-flow scenarios
 are committed; the Slice 4 snapshot-aware cash timeline is implemented, tested,
 and Central-checked. That is **not** the completed North Star. Remaining work
-is Decision-roadmap slices 4.5–6: actual cash-flow reconciliation, compare
-keep-cash / lump / recurring extra, then Central validation after slice 5.
-The displayed **$11,066.68** shortfall is the modeled standing-policy gap, not
-verified actual monthly loss; remaining slice 4.5 reopens it against recorded
-cash flow. Extra stays $0 unless classified available cash and cash-safety
-pass. A round extra such as $400/month is illustrative only, not a default.
+is Decision-roadmap cash-model items **1–7**: separate modeled commitments from
+bank cash, make cash-safety honest, then Central validation in item **6**.
+The displayed **$11,008.65** / **$11,066.68** figures are modeled commitments
+gaps, not verified bank cash loss. Extra stays $0 unless classified available
+cash, confirmed bank-cash facts, and cash-safety pass. A round extra such as $400/month is illustrative only, not a default.
 **Central end-to-end validation is pending.** Typed extra remains an optional
 hypothetical scenario and is not auto-filled. The estimate is not guaranteed
 affordable. Next-dollar comparison of that extra is in Area 6.
 
-**LATER in this area:** further RSU/ESPP vesting, rental-surplus, and HELOC-use
-scenarios only with explicit timing and assumptions, after remaining slices
-4.5–6. Classification of confirmed sale proceeds is complete in remaining
-slice 2. The Cisco overlay does not complete those items. Variable income
-and one-time proceeds stay separate from recurring income.
+**LATER in this area:** **RSU/ESPP vesting**, **rental-surplus**, **HELOC-use**,
+further **bonus-timing**, and **mortgage extra-principal scenarios**, only with
+explicit timing and assumptions, after cash-model items **1–7**. Classification
+of confirmed sale proceeds is complete in remaining slice 2. The Cisco overlay
+and the 2026-12-05 bonus-aware cash-safety comparison do not complete those
+items. **Variable income** and one-time proceeds stay **separate from recurring
+income**.
 
 Must not violate required obligations, liquidity, or 30/90-day safety. Must not
 auto-pay any debt. Builds on frozen Planning invariants and the Whole-Household
@@ -1535,13 +1649,13 @@ frozen-candidate evidence `8a`–`8f`.
 | **DE-1** | Source-neutral evidence completeness | Part 2A-0–2A-5; current four-status readiness; no Planning authority switch | Identity, source, as-of, freshness, provenance, confidence on cash/card and then later domains; manual/Plaid/CSV/PDF count equally; explicit zero valid. **Separate import track** — not a prerequisite for DE-4 remaining slices |
 | **DE-2** | Account-coverage adapters | DE-0, DE-1; per-provider format inspection | Remaining (not current): remaining E\*TRADE partitions (**Laith Etrade Account**, **Lutfi Etrade Account**; OCR deferred); **Laith 529** / **Lutfi 529** only if a reliable source appears. Combined Cisco monthly-value import is complete. **Samer Etrade Account** monthly value + Unified holdings is runtime-validated. **401K Account** blank-month Apply is implemented in source; Central runtime proof is deferred. **Lutfi Robinhood** eligibility/runtime validation is on hold. **Charles Schwab - Personal** blank-only monthly INPUT October validation is deferred. Do not rebuild runtime-validated Robinhood/M1/Schwab/Stash/Samer E\*TRADE holdings paths |
 | **DE-3** | Historical data foundation | DE-1; duplicate/replay-safe import | Monthly snapshots, holdings/lots, cash/debt/mortgage/income/expense history, lineage. **Separate import track** |
-| **DE-4** | Debt-payoff optimizer | Current valid facts; frozen This Week / RFP-3 safety; existing Rolling Debt Payoff unchanged | **Completed:** Debt Overview min/avalanche/snowball comparison and optional Cisco bonus overlay (hypothetical; Central-tested; non-writing; not affordability); Type-grouped shortfall minimums runtime-tested in Central; Slice 4 snapshot-aware cash timeline (Central-checked modeled $0 opening eligible cash, $11,066.68 deficit, November sale cells, and Nov/Dec bridge; deficit is not verified actual monthly loss). **In source, local tests; Central end-to-end validation pending:** supported extra estimate including Varies YTD running average; automatic monthly extra-payoff recommendation from that estimate; optional hypothetical extra not auto-filled; withhold $0/missing-fact results; name the monthly gap to break even from the same category totals without inventing a safe reduction; P&I and escrow fields/read paths; P&I-only mortgage principal; household keep-cash vs rollover comparison; cash-safety gate that can recommend $0; Debt Overview section and strategy-comparison UI cleanup; unsaved cash-flow scenarios. **NEXT — remaining slices 4.5–6:** actual cash-flow reconciliation before payoff comparisons (irregular income, one-time sales, lumpy expenses, card overlap unresolved without transaction evidence; do not label Cash Flow Summary as actual burn); compare keep-cash / lump / recurring extra (no HELOC in that slice); Central validation after slice 5. Saved-debt fact audit, combined-schedule verification, balance actual-versus-plan, and a later Debt Overview UX simplification remain after that track. Do not create a second planner. A round extra such as $400/month is illustrative only. **LATER:** further RSU/ESPP vesting, rental-surplus, and HELOC-use scenarios with explicit timing |
+| **DE-4** | Debt-payoff optimizer | Current valid facts; frozen This Week / RFP-3 safety; existing Rolling Debt Payoff unchanged | **Completed:** Debt Overview min/avalanche/snowball comparison and optional Cisco bonus overlay (hypothetical; Central-tested; non-writing; not affordability); Type-grouped shortfall minimums runtime-tested in Central; Slice 4 snapshot-aware cash timeline (Central-checked modeled $0 opening eligible cash, $11,066.68 deficit, November sale cells, and Nov/Dec bridge; deficit is not verified actual monthly loss). **In source, local tests; Central end-to-end validation pending:** supported extra estimate including Varies YTD running average; automatic monthly extra-payoff recommendation from that estimate; optional hypothetical extra not auto-filled; withhold $0/missing-fact results; name the monthly gap to break even from the same category totals without inventing a safe reduction; P&I and escrow fields/read paths; P&I-only mortgage principal; household keep-cash vs rollover comparison; cash-safety gate that can recommend $0; Debt Overview section and strategy-comparison UI cleanup; unsaved cash-flow scenarios. **NEXT — cash-model items 1–7:** item 1 labeling is in source; item 2 mixed-walk guard is implemented locally and tested; remaining item 2 work is the bank-cash walk (item **5** open). $11,008.65 is a modeled commitments gap, not verified bank cash loss. Do not label Cash Flow Summary as actual burn. Keep-cash / lump / recurring extra stay in item 6 (no HELOC). Saved-debt fact audit, combined-schedule verification, balance actual-versus-plan, and a later Debt Overview UX simplification remain deferred after that track. Do not create a second planner. A round extra such as $400/month is illustrative only. **LATER:** RSU/ESPP vesting, rental-surplus, HELOC-use, further bonus-timing, and mortgage extra-principal scenarios with explicit timing; keep variable income separate from recurring income |
 | **DE-5** | Idle-cash / next-dollar allocation | Supported extra estimate or explicit missing-fact result; hard reserve + preferred liquidity | **In source, local tests; Central proof separate:** compare high-APR payoff, holding cash/reserve, extra mortgage principal, or investing on Debt Overview; show amount, timing, interest/return assumptions, liquidity, and tradeoffs. A separate one-time extra from cash above reserve is sized on a 12-month walk of current recurring surplus and known Planned upcoming; if the no-lump baseline later breaches the reserve, no lump is labeled safe. Missing cash APY is not invented into a winner. Does not change This Week’s frozen kernel, auto-fill the scenario extra, or initiate payments/transfers. Does **not** wait on DE-3 history |
-| **DE-6** | HELOC analysis | Remaining DE-4 slices 4.5–6; house financing identity | **LATER, not remaining slice 5:** cash vs HELOC vs staged use; variable-rate, repayment, collateral, reserve, liquidity, tax; never “because credit exists” |
-| **DE-7** | Mortgage acceleration | Remaining DE-4 Decision-roadmap slices; Property Performance V1 | **LATER, after remaining household payoff slices 4.5–6:** extra principal, refinance, interest, cash-flow, opportunity cost, rental treatment, prepayment limits. Extra principal is calculated from saved facts and reserve checks, or $0. A $400/month versus $100/week mortgage extra is an illustrative scenario only, not a target or budget. The modeled $11,066.68 shortfall / $0 usable cash withholds extra until classified available cash and reserve checks prove otherwise. See **Decision roadmap** |
+| **DE-6** | HELOC analysis | Remaining DE-4 cash-model items 1–7; house financing identity | **LATER, not cash-model item 5 or 6:** cash vs HELOC vs staged use; variable-rate, repayment, collateral, reserve, liquidity, tax; never “because credit exists” |
+| **DE-7** | Mortgage acceleration | Remaining DE-4 Decision-roadmap slices; Property Performance V1 | **LATER, after cash-model items 1–7:** extra principal, refinance, interest, cash-flow, opportunity cost, rental treatment, prepayment limits. Extra principal is calculated from saved facts and reserve checks, or $0. A $400/month versus $100/week mortgage extra is an illustrative scenario only, not a target or budget. The modeled $11,008.65 / $11,066.68 commitments gap / $0 extra withholds extra until classified available cash, confirmed bank-cash facts, and reserve checks prove otherwise. See **Decision roadmap** |
 | **DE-8** | Tax-aware portfolio actions | DE-2, DE-3 tax lots; Robinhood protection policy | Candidate lots, ST/LT, basis, RSU/ESPP, concentration, taxable vs retirement, estimated tax; no auto-sell |
 | **DE-9** | Robinhood funding optimization | DE-3, DE-5; current Robinhood policy floor | Contribution, capacity, allocation, dividends, total return, tax, concentration, time-to-income; not yield-only |
-| **DE-10** | Retirement and income planning | Household debt-payoff remaining slices 4.5–6 complete, including classified-cash Central validation; current Retirement and Education surfaces; current valid facts | **LATER — after the debt-payoff model is reliable:** connect the household debt plan to retirement decisions. Editable Education 529/school-cost inputs, future RSUs, contribution/match assumptions; estimates labeled and editable; no hardcoded financial values. Remaining: wrappers, sequencing, SS/pension when present, cash-flow gap. Already done: Retirement investable assets exclude SYS - Assets rows typed Education or 529; Overview uses that filtered total; Education saved inputs exist without forecasts. Additional 401(k)/history imports are **not** a prerequisite. Keep this phase separate from the current debt implementation |
+| **DE-10** | Retirement and income planning | Household debt-payoff cash-model items 1–7 complete, including classified-cash Central validation; current Retirement and Education surfaces; current valid facts | **LATER — after the debt-payoff model is reliable:** connect the household debt plan to retirement decisions. Editable Education 529/school-cost inputs, future RSUs, contribution/match assumptions; estimates labeled and editable; no hardcoded financial values. Remaining: wrappers, sequencing, SS/pension when present, cash-flow gap. Already done: Retirement investable assets exclude SYS - Assets rows typed Education or 529; Overview uses that filtered total; Education saved inputs exist without forecasts. Additional 401(k)/history imports are **not** a prerequisite. Keep this phase separate from the current debt implementation |
 | **DE-11** | Explainable recommendation packet | Required output of remaining DE-4 through DE-10 | Action, amount, benefit, assumptions, tax, liquidity, risks, missing data, confidence; explicit approval. Withhold when facts are missing |
 | **DE-12** | Safety and governance evidence | Cross-cutting | No auto-trade/pay/match/apply; assumptions; audit trail; user approval; bounded-workbook writer prohibition |
 
@@ -1555,12 +1669,12 @@ recommendation, household keep-cash vs rollover comparison, P&I/escrow paths,
 cash-safety $0 gate, Debt Overview UI cleanup, unsaved cash-flow scenarios,
 Slice 4 snapshot-aware cash timeline (Central-checked; modeled deficit not
 actual loss), and DE-5 next-dollar allocation.
-**NEXT:** DE-4 remaining slices 4.5–6 (actual cash-flow reconciliation →
-compare keep-cash / lump / recurring extra → Central validation after slice 5).
-The modeled $11,066.68 shortfall is not verified actual monthly loss.
+**NEXT:** DE-4 cash-model items **1–7** (item 2 remaining bank-cash walk; mixed-walk guard in source; item 5 open).
+The modeled $11,008.65 / $11,066.68 commitments gap is not verified bank cash loss.
 Performance replay stays separate.
-**LATER:** remaining variable-income / HELOC-use / DE-7 mortgage-acceleration
-scenarios → DE-10 debt-to-retirement after the household debt plan is reliable
+**LATER:** RSU/ESPP vesting, rental-surplus, HELOC-use, further bonus-timing,
+and mortgage extra-principal scenarios, keeping variable income separate from
+recurring income → DE-10 debt-to-retirement after the household debt plan is reliable
 → DE-8 / DE-9 as tax-lot and funding data allow → DE-11 / DE-12 as the
 standing packet and governance output.
 
@@ -1625,10 +1739,9 @@ Sequenced **immediately after Validator Phase 2 and before major new user featur
   household keep-cash vs rollover, P&I/escrow paths, cash-safety $0 gate,
   Debt Overview UI cleanup, and unsaved cash-flow scenarios in source
   (Central end-to-end validation pending); Slice 4 snapshot-aware cash
-  timeline implemented, tested, and Central-checked. The modeled $11,066.68
-  shortfall is not verified actual monthly loss. **NEXT** remaining slices
-  4.5–6 (actual cash-flow reconciliation, compare keep-cash / lump /
-  recurring extra, Central validation after slice 5); **LATER** Debt Overview
+  timeline implemented, tested, and Central-checked. The modeled $11,008.65 /
+  $11,066.68 commitments gap is not verified bank cash loss. **NEXT** cash-model
+  items **1–7** (item 2 remaining bank-cash walk; mixed-walk guard in source; item 5 open); **LATER** Debt Overview
   UX simplification, remaining variable-income, HELOC-use, and
   debt-to-retirement after that debt plan is reliable.
   Performance work stays separate. Imports are a separate
