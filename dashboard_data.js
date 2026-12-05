@@ -2764,6 +2764,8 @@ function getInputBillsDueRows_(ss, today, tz, options) {
       if (activityLogDedupeKeyExists_(ss, skippedOccurrenceKey)) {
         continue;
       }
+      const autopayOccurrenceKey =
+        buildBillAutopayDedupeKey_(payee, cand.monthHeader, candDueIso, defaultAmount);
       // The prior-month look-back can land in a calendar year whose Cash Flow
       // sheet doesn't exist (e.g. a January refresh looking back to December of
       // a year that was never set up). getCashFlowSheet_ throws on a missing
@@ -2850,13 +2852,12 @@ function getInputBillsDueRows_(ss, today, tz, options) {
         // would let a paid variant suppress the write-back into the
         // canonical row (which is the row autopay must populate).
         if (autopayWritesAllowed && canAutopay && defaultAmount > 0 && dueHasPassed && !isCashFlowBillHandled_(cellValue, cellDisplay)) {
-          var autopayDedupe = buildBillAutopayDedupeKey_(payee, cand.monthHeader, candDueIso, defaultAmount);
           var monthlyApplied = writeVerifiedBillAutopay_(ss, {
             sheet: sheet,
             row: rowInfo.row,
             col: monthCol + 1,
             targetValue: -defaultAmount,
-            dedupeKey: autopayDedupe,
+            dedupeKey: autopayOccurrenceKey,
             activity: {
             eventType: 'bill_autopay',
             entryDate: candDueIso,
@@ -2867,7 +2868,7 @@ function getInputBillsDueRows_(ss, today, tz, options) {
             accountSource: '',
             cashFlowSheet: sheet.getName(),
             cashFlowMonth: cand.monthHeader,
-            dedupeKey: autopayDedupe,
+            dedupeKey: autopayOccurrenceKey,
             details: JSON.stringify({ source: 'INPUT - Bills', autopay: true, varies: varies })
             }
           });
@@ -2891,6 +2892,12 @@ function getInputBillsDueRows_(ss, today, tz, options) {
       // returns false and the bill falls through to the push below —
       // preserving the documented freshly-added-bill behavior.
       if (anyMatchingRowHandled_()) {
+        continue;
+      }
+      // A committed bill_autopay marker is handled even when the month cell is
+      // still blank (a later duplicate AutoPay used to roll that cell back).
+      // Do not keep showing the occurrence as overdue.
+      if (activityLogDedupeKeyExists_(ss, autopayOccurrenceKey)) {
         continue;
       }
 
@@ -3898,7 +3905,8 @@ function writeDashboardBillValuePreserveFormat_(sheet, row, col, value) {
  * If either step fails, the exact prior formula/value and number format are
  * restored and verified before this returns false. This prevents a partial
  * success from leaving money without a per-occurrence marker, which would be
- * re-applied by a later refresh.
+ * re-applied by a later refresh. If the marker already exists and the month
+ * cell was blank, keep the repair write instead of rolling it back.
  *
  * @param {GoogleAppsScript.Spreadsheet.Spreadsheet} ss
  * @param {{sheet:Object,row:number,col:number,targetValue:number,dedupeKey:string,activity:Object}} options
@@ -3934,8 +3942,20 @@ function writeVerifiedBillAutopay_(ss, options) {
     }
 
     wroteMarker = appendActivityLog_(ss, options.activity || {});
-    if (!wroteMarker || !activityLogDedupeKeyExists_(ss, options.dedupeKey)) {
-      throw new Error('AutoPay Activity marker write/verification failed.');
+    if (!wroteMarker) {
+      SpreadsheetApp.flush();
+      var markerExists = activityLogDedupeKeyExists_(ss, options.dedupeKey);
+      if (!markerExists) {
+        throw new Error('AutoPay Activity marker write/verification failed.');
+      }
+      // Duplicate marker: AutoPay already committed this occurrence. Keep a
+      // repair write that filled a previously blank cell. Restore any other
+      // prior value so a weekly accumulate cannot double-count.
+      var priorWasBlank = !priorFormula &&
+        (priorValue === '' || priorValue === null || typeof priorValue === 'undefined');
+      if (!priorWasBlank) {
+        throw new Error('AutoPay Activity marker already existed.');
+      }
     }
 
     try {

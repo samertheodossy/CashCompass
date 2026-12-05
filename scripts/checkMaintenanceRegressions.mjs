@@ -369,6 +369,12 @@ for (const docName of ['PROJECT_CONTEXT.md', 'TODO.md', 'agents/features/bills.m
 assert.match(dashboardData,
   /function writeVerifiedBillAutopay_[\s\S]*?SpreadsheetApp\.flush\(\)[\s\S]*?appendActivityLog_[\s\S]*?activityLogDedupeKeyExists_[\s\S]*?setNumberFormat\(priorNumberFormat\)/,
   'AutoPay must verify money and marker writes and restore the prior cell on failure');
+assert.match(dashboardData,
+  /priorWasBlank[\s\S]*AutoPay Activity marker already existed/,
+  'a duplicate AutoPay marker must keep a repair write into a blank month cell');
+assert.match(dashboardData,
+  /activityLogDedupeKeyExists_\(ss, autopayOccurrenceKey\)[\s\S]*continue/,
+  'a committed monthly AutoPay marker must hide the overdue card even if the month cell is still blank');
 assert.equal(
   (dashboardData.match(/writeVerifiedBillAutopay_\(ss, \{/g) || []).length,
   2,
