@@ -104,6 +104,12 @@ assert.doesNotMatch(
 );
 assert.match(client, /bankUpdateDetailsFailed_/);
 assert.match(client, /Couldn’t load this account’s details/);
+assert.match(client, /applyFocusDate_\('bank_date', pendingFocus\)/);
+assert.match(client, /function loadBankSection\(\)[\s\S]*if \(dateEl && !dateEl\.value\)/);
+assert.doesNotMatch(
+  client.slice(client.indexOf('function loadBankData('), client.indexOf('\nfunction createBankAccount(')),
+  /getElementById\('bank_date'\)\.value\s*=(?!=)/
+);
 
 const bankAdd = body.slice(body.indexOf('id="bank_mode_add_wrap"'), body.indexOf('id="bank_mode_manage_wrap"'));
 const sidebarAdd = sidebar.slice(sidebar.indexOf('id="bank_mode_add_wrap"'), sidebar.indexOf('id="bank_status"'));

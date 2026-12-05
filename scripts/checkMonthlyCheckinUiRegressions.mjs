@@ -18,7 +18,11 @@ assert.doesNotMatch(body, /overview-section--monthly-checkin/);
 assert.match(body, /id="ov_monthly_review_entry"/);
 assert.match(body, /id="ov_monthly_review_btn"/);
 assert.doesNotMatch(body, /id="ov_monthly_review_label"/);
-assert.doesNotMatch(body, /Later/);
+const monthlyReviewPage = body.slice(
+  body.indexOf('id="page_monthly_review"'),
+  body.indexOf('id="page_recovery"')
+);
+assert.doesNotMatch(monthlyReviewPage, /Later/);
 assert.doesNotMatch(body, /dismissMonthlyCheckinForSession_/);
 assert.match(body, />Monthly Review</);
 assert.match(body, /id="page_monthly_review"/);
@@ -568,5 +572,73 @@ assert.match(body, /Cash\/card provider readiness is reviewed separately under P
 assert.match(read('Dashboard_Help.html'),
   /Monthly Review<\/strong> stays in the top bar[\s\S]*turns green when all four areas are current/);
 assert.doesNotMatch(monthlyUi, /Ready for review|compare or apply/);
+
+const dateHelperStart = render.indexOf('function localCalendarIsoDate_(');
+const dateHelperEnd = render.indexOf('\nfunction focusIdentityTarget_(', dateHelperStart);
+assert.ok(dateHelperStart >= 0 && dateHelperEnd > dateHelperStart,
+  'Monthly Review date helpers must be testable');
+const dateFields = {};
+const dateCtx = vm.createContext({
+  Date,
+  document: {
+    getElementById(id) {
+      if (!dateFields[id]) dateFields[id] = { value: '' };
+      return dateFields[id];
+    }
+  }
+});
+vm.runInContext(render.slice(dateHelperStart, dateHelperEnd), dateCtx);
+const dec1 = new Date(2026, 11, 1);
+assert.equal(dateCtx.localCalendarIsoDate_(dec1), '2026-12-01');
+assert.equal(
+  dateCtx.focusTargetCycleDate_({ cycleKey: '2026-12' }, dec1),
+  '2026-12-01',
+  'a current-month Monthly Review update must default to today, not month-end'
+);
+assert.notEqual(
+  dateCtx.focusTargetCycleDate_({ cycleKey: '2026-12' }, dec1),
+  '2026-12-31'
+);
+assert.equal(
+  dateCtx.focusTargetCycleDate_({ cycleKey: '2026-11' }, dec1),
+  '2026-11-30',
+  'a prior-month focus still uses that month’s last day'
+);
+assert.equal(
+  dateCtx.focusTargetCycleDate_({ targetDate: '2026-12-15', cycleKey: '2026-12' }, dec1),
+  '2026-12-15'
+);
+
+dateFields.bank_date = { value: '' };
+dateCtx.applyFocusDate_('bank_date', { cycleKey: '2026-12' }, dec1);
+assert.equal(dateFields.bank_date.value, '2026-12-01');
+
+dateFields.bank_date.value = '2026-12-05';
+dateCtx.applyFocusDate_('bank_date', { cycleKey: '2026-12' }, dec1);
+assert.equal(dateFields.bank_date.value, '2026-12-05',
+  'reopening Update must keep a date the user already chose in this month');
+
+dateFields.inv_date = { value: '2026-12-05' };
+dateCtx.applyFocusDate_('inv_date', { cycleKey: '2026-11' }, dec1);
+assert.equal(dateFields.inv_date.value, '2026-11-30',
+  'a different-month Monthly Review open may still apply that month’s default');
+
+const bankClient = read('Dashboard_Script_AssetsBankInvestments.html');
+const loadBankSection = bankClient.slice(
+  bankClient.indexOf('function loadBankSection()'),
+  bankClient.indexOf('\nfunction loadBankSectionThenSelect_')
+);
+assert.match(loadBankSection, /applyFocusDate_\('bank_date', pendingFocus\)/);
+assert.match(loadBankSection, /if \(dateEl && !dateEl\.value\)/);
+assert.doesNotMatch(loadBankSection,
+  /getElementById\('bank_date'\)\.value = new Date\(\)\.toISOString/);
+const loadBankData = bankClient.slice(
+  bankClient.indexOf('function loadBankData('),
+  bankClient.indexOf('\nfunction createBankAccount(')
+);
+assert.doesNotMatch(loadBankData, /getElementById\('bank_date'\)\.value\s*=(?!=)/,
+  'switching bank accounts must not overwrite the selected update date');
+assert.match(read('Dashboard_Help.html'),
+  /Opening Update from Monthly Review for this month uses today’s date/);
 
 console.log('Monthly check-in UI regressions passed.');

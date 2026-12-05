@@ -1812,25 +1812,47 @@ function focusTarget(obj) {
   }
 }
 
-function focusTargetCycleDate_(obj) {
+function localCalendarIsoDate_(optionalDate) {
+  var d = optionalDate instanceof Date ? optionalDate : new Date();
+  if (isNaN(d.getTime())) d = new Date();
+  var month = String(d.getMonth() + 1);
+  if (month.length < 2) month = '0' + month;
+  var day = String(d.getDate());
+  if (day.length < 2) day = '0' + day;
+  return d.getFullYear() + '-' + month + '-' + day;
+}
+
+function focusCycleMonthEndIso_(cycle) {
+  var parts = String(cycle || '').split('-');
+  var year = Number(parts[0]);
+  var month = Number(parts[1]);
+  if (!year || !month) return '';
+  var lastDay = new Date(year, month, 0).getDate();
+  var dd = lastDay < 10 ? '0' + lastDay : String(lastDay);
+  return cycle + '-' + dd;
+}
+
+function focusTargetCycleDate_(obj, optionalNow) {
   if (!obj) return '';
   var explicit = String(obj.targetDate || obj.asOf || '').trim();
   if (/^\d{4}-\d{2}-\d{2}/.test(explicit)) return explicit.slice(0, 10);
   var cycle = String(obj.cycleKey || obj.targetMonth || '').trim();
   if (!/^\d{4}-\d{2}$/.test(cycle)) return '';
-  var parts = cycle.split('-');
-  var year = Number(parts[0]);
-  var month = Number(parts[1]);
-  var lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  var dd = lastDay < 10 ? '0' + lastDay : String(lastDay);
-  return cycle + '-' + dd;
+  var todayIso = localCalendarIsoDate_(optionalNow);
+  if (cycle === todayIso.slice(0, 7)) return todayIso;
+  return focusCycleMonthEndIso_(cycle);
 }
 
-function applyFocusDate_(fieldId, obj) {
+function applyFocusDate_(fieldId, obj, optionalNow) {
   var el = document.getElementById(fieldId);
   if (!el) return;
-  var iso = focusTargetCycleDate_(obj);
-  if (iso) el.value = iso;
+  var iso = focusTargetCycleDate_(obj, optionalNow);
+  if (!iso) return;
+  var current = String(el.value || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(current) && current.slice(0, 7) === iso.slice(0, 7)) {
+    return;
+  }
+  el.value = iso;
 }
 
 function focusIdentityTarget_(obj) {
@@ -1892,7 +1914,9 @@ function focusBankTarget_(obj) {
   if (!opt) return;
   select.value = name;
   if (!document.getElementById('bank_date').value) {
-    document.getElementById('bank_date').value = new Date().toISOString().slice(0, 10);
+    document.getElementById('bank_date').value = typeof localCalendarIsoDate_ === 'function'
+      ? localCalendarIsoDate_()
+      : new Date().toISOString().slice(0, 10);
   }
   loadBankData();
   pendingFocus = null;

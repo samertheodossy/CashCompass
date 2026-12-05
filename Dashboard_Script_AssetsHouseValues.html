@@ -368,7 +368,11 @@ function loadHouseSection() {
     applyFocusDate_('house_date', pendingFocus);
   }
   const dateEl = document.getElementById('house_date');
-  if (dateEl && !dateEl.value) dateEl.value = new Date().toISOString().slice(0, 10);
+  if (dateEl && !dateEl.value) {
+    dateEl.value = typeof localCalendarIsoDate_ === 'function'
+      ? localCalendarIsoDate_()
+      : new Date().toISOString().slice(0, 10);
+  }
   setSelectLoading('house_house', 'Loading houses…');
   __houseInactiveRows = null;
   renderInactiveHouses_();
@@ -413,7 +417,10 @@ function loadHouseSection() {
 function loadHouseSectionThenSelect_(houseName) {
   const sectionRequestId = ++houseSectionRequestId_;
   document.getElementById('house_date').value =
-    document.getElementById('house_date').value || new Date().toISOString().slice(0, 10);
+    document.getElementById('house_date').value ||
+    (typeof localCalendarIsoDate_ === 'function'
+      ? localCalendarIsoDate_()
+      : new Date().toISOString().slice(0, 10));
   setSelectLoading('house_house', 'Loading houses…');
   __houseInactiveRows = null;
   renderInactiveHouses_();

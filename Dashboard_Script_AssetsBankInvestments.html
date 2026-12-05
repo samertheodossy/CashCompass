@@ -1371,7 +1371,16 @@ function reactivateBankAccountFromManage_(row) {
 function loadBankSection() {
   const initialLoadTiming = startDashboardInitialLoadStage_('bank_accounts');
   const sectionRequestId = ++bankSectionRequestId_;
-  document.getElementById('bank_date').value = new Date().toISOString().slice(0, 10);
+  if (pendingFocus && pendingFocus.tab === 'bank' &&
+      typeof applyFocusDate_ === 'function') {
+    applyFocusDate_('bank_date', pendingFocus);
+  }
+  const dateEl = document.getElementById('bank_date');
+  if (dateEl && !dateEl.value) {
+    dateEl.value = typeof localCalendarIsoDate_ === 'function'
+      ? localCalendarIsoDate_()
+      : new Date().toISOString().slice(0, 10);
+  }
   bankUpdateDetailsReady_ = false;
   bankUpdateDetailsFailed_ = false;
   setSelectLoading('bank_account', 'Loading bank accounts…');
@@ -1432,7 +1441,10 @@ function loadBankSection() {
 function loadBankSectionThenSelect_(accountName) {
   const sectionRequestId = ++bankSectionRequestId_;
   document.getElementById('bank_date').value =
-    document.getElementById('bank_date').value || new Date().toISOString().slice(0, 10);
+    document.getElementById('bank_date').value ||
+    (typeof localCalendarIsoDate_ === 'function'
+      ? localCalendarIsoDate_()
+      : new Date().toISOString().slice(0, 10));
   bankUpdateDetailsReady_ = false;
   bankUpdateDetailsFailed_ = false;
   setSelectLoading('bank_account', 'Loading bank accounts…');
@@ -3832,7 +3844,11 @@ function loadInvestmentSection() {
     applyFocusDate_('inv_date', pendingFocus);
   }
   const dateEl = document.getElementById('inv_date');
-  if (dateEl && !dateEl.value) dateEl.value = new Date().toISOString().slice(0, 10);
+  if (dateEl && !dateEl.value) {
+    dateEl.value = typeof localCalendarIsoDate_ === 'function'
+      ? localCalendarIsoDate_()
+      : new Date().toISOString().slice(0, 10);
+  }
   setSelectLoading('inv_account', 'Loading investment accounts…');
   __investmentInactiveRows = null;
   renderInactiveInvestmentAccounts_();
@@ -3884,7 +3900,10 @@ function loadInvestmentSection() {
 function loadInvestmentSectionThenSelect_(accountName) {
   const sectionRequestId = ++investmentSectionRequestId_;
   document.getElementById('inv_date').value =
-    document.getElementById('inv_date').value || new Date().toISOString().slice(0, 10);
+    document.getElementById('inv_date').value ||
+    (typeof localCalendarIsoDate_ === 'function'
+      ? localCalendarIsoDate_()
+      : new Date().toISOString().slice(0, 10));
   setSelectLoading('inv_account', 'Loading investment accounts…');
   __investmentInactiveRows = null;
   renderInactiveInvestmentAccounts_();
